@@ -1,0 +1,51 @@
+# PTYP — Firmalar için tek komutla kendi sunucusuna kurulum (Self-Hosted)
+# Kurulum:
+#   1) cp .env.example .env   (JWT_SECRET, PGPASSWORD ve admin şifresini değiştirin)
+#   2) docker compose up -d --build
+#   3) Tarayıcıdan http://<sunucu-ip>:3000 adresini açın
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-ptyp}
+      POSTGRES_USER: ${PGUSER:-ptyp_app}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD .env dosyasında tanımlanmalıdır}
+    volumes:
+      - ptyp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-ptyp_app} -d ${PGDATABASE:-ptyp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ptyp:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-ptyp}
+      PGUSER: ${PGUSER:-ptyp_app}
+      PGPASSWORD: ${PGPASSWORD:?PGPASSWORD .env dosyasında tanımlanmalıdır}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET en az 32 karakter olmalıdır}
+      JWT_EXPIRES: ${JWT_EXPIRES:-12h}
+      PTYP_ADMIN_USERNAME: ${PTYP_ADMIN_USERNAME:-admin}
+      PTYP_ADMIN_PASSWORD: ${PTYP_ADMIN_PASSWORD:?PTYP_ADMIN_PASSWORD tanımlanmalıdır}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      OCR_URL: ${OCR_URL:-}
+      EVDS_API_KEY: ${EVDS_API_KEY:-}
+    volumes:
+      - ptyp_uploads:/app/server/uploads
+
+volumes:
+  ptyp_pgdata:
+  ptyp_uploads:

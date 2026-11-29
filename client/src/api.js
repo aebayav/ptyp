@@ -1,6 +1,7 @@
 const TOKEN_KEY = 'ptyp_token';
 const USER_CACHE_KEY = 'ptyp_cached_user';
 const SERVER_URL_KEY = 'ptyp_server_url';
+const API_CACHE_NAME = 'ptyp-api-v1';
 
 export function getApiBaseUrl() {
   try {
@@ -11,10 +12,6 @@ export function getApiBaseUrl() {
   }
   const envUrl = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
   if (envUrl) return envUrl;
-  // Capacitor / Cordova native WebView içinde çalışıyorsa varsayılan canlı sunucu adresi
-  if (typeof window !== 'undefined' && (window.Capacitor || window.location.protocol === 'capacitor:')) {
-    return 'https://turguz.app';
-  }
   return '';
 }
 
@@ -49,6 +46,7 @@ export function setToken(t) {
     else {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_CACHE_KEY);
+      if (typeof caches !== 'undefined') caches.delete(API_CACHE_NAME).catch(() => {});
     }
   } catch {
     /* localStorage kapalıysa sessiz geç */
@@ -100,24 +98,65 @@ async function readError(res, fallback) {
   return msg;
 }
 
+async function writeApiCache(url, data) {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(API_CACHE_NAME);
+    const resp = new Response(JSON.stringify(data), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    await cache.put(url, resp);
+  } catch {
+    /* önbellek kapalıysa sessiz geç */
+  }
+}
+
+async function readApiCache(url) {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(API_CACHE_NAME);
+    const match = await cache.match(url);
+    if (!match) return null;
+    return await match.json();
+  } catch {
+    return null;
+  }
+}
+
 async function request(path, options = {}) {
   const token = getToken();
+  const method = (options.method || 'GET').toUpperCase();
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const res = await fetch(apiUrl(path), {
-    ...options,
-    headers: {
-      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...(options.headers || {}),
-    },
-  });
+  const fullUrl = apiUrl(path);
+  let res;
+  try {
+    res = await fetch(fullUrl, {
+      ...options,
+      headers: {
+        ...(isForm ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (netErr) {
+    // Masaüstü + mobil çevrimdışı okuma: GET isteklerinde son önbelleği döndür
+    if (method === 'GET' && !path.startsWith('/api/auth/')) {
+      const cached = await readApiCache(fullUrl);
+      if (cached !== null) return cached;
+    }
+    throw netErr;
+  }
   if (!res.ok) {
     const err = new Error(await readError(res, `İstek başarısız oldu (HTTP ${res.status}).`));
     err.status = res.status;
     throw err;
   }
   if (res.status === 204) return null;
-  return res.json();
+  const data = await res.json();
+  if (method === 'GET' && !path.startsWith('/api/auth/')) {
+    writeApiCache(fullUrl, data);
+  }
+  return data;
 }
 
 export const api = {

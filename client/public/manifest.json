@@ -1,16 +1,23 @@
 {
-  "name": "PTYP — Mobil Saha & Proje Yönetimi",
-  "short_name": "PTYP Saha",
-  "description": "Enerji Nakil Hattı (ENH), TM, GES ve RES projeleri için çevrimdışı destekli saha doğrulama ve hakediş sistemi",
-  "start_url": "/saha",
+  "id": "/",
+  "name": "PTYP — ENH ve Trafo Proje Yönetimi",
+  "short_name": "PTYP",
+  "description": "Elektrik nakil hattı ve trafo merkezi projeleri için çevrimdışı destekli masaüstü ve saha yönetim sistemi",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#0d1f3c",
-  "theme_color": "#0d1f3c",
+  "background_color": "#141415",
+  "theme_color": "#141415",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='38' fill='%230d1f3c'/><text x='96' y='132' font-size='104' font-family='Arial' font-weight='bold' fill='%23f5a623' text-anchor='middle'>P</text></svg>",
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='36' fill='%23141415'/><path d='M96 34 L64 158 M96 34 L128 158 M52 76 L140 76 M66 112 L126 112' stroke='%23d97706' stroke-width='13' stroke-linecap='round' fill='none'/></svg>",
       "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%23141415'/><path d='M256 92 L170 420 M256 92 L342 420 M140 202 L372 202 M176 298 L336 298' stroke='%23d97706' stroke-width='34' stroke-linecap='round' fill='none'/></svg>",
+      "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }

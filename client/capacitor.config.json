@@ -1,13 +1,9 @@
 {
-  "appId": "app.turguz.ptyp",
-  "appName": "PTYP Saha",
+  "appId": "com.ptyp.app",
+  "appName": "PTYP",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
-    "androidScheme": "https",
-    "allowNavigation": [
-      "turguz.app",
-      "*.turguz.app"
-    ]
+    "androidScheme": "https"
   }
 }

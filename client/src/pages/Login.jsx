@@ -88,7 +88,7 @@ export default function Login() {
               <input
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="https://turguz.app"
+                placeholder="https://ptyp.sirketiniz.com"
                 style={{ flex: 1, height: 32, fontSize: 12.5, padding: '0 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text)' }}
               />
               <button

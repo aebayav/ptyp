@@ -7,6 +7,7 @@ import {
   Calculator,
   ClipboardList,
   Compass,
+  Download,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -82,7 +83,7 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-function Sidebar({ menuOpen, setMenuOpen }) {
+function Sidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -294,6 +295,17 @@ function Sidebar({ menuOpen, setMenuOpen }) {
             </div>
             <span className="status-dot ok" title="Oturum aktif" />
           </div>
+          {installPrompt && (
+            <button
+              type="button"
+              className="theme-toggle"
+              style={{ marginBottom: 8 }}
+              onClick={onInstallApp}
+            >
+              <Download size={14} strokeWidth={1.5} />
+              <span>Masaüstüne kur</span>
+            </button>
+          )}
           <div className="sidebar-foot-row">
             <button type="button" className="theme-toggle" onClick={toggleTheme}>
               {theme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
@@ -369,6 +381,39 @@ function Shell() {
   const { user, ready } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  async function handleInstallApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try {
+      await installPrompt.userChoice;
+    } catch {
+      /* yok say */
+    }
+    setInstallPrompt(null);
+  }
 
   if (!ready) return <div className="loading-screen">Yükleniyor…</div>;
 
@@ -404,8 +449,21 @@ function Shell() {
 
   return (
     <div className={isLogin || isPublic ? 'layout-login' : 'layout'}>
-      {!isLogin && !isPublic && <Sidebar menuOpen={menuOpen} setMenuOpen={setMenuOpen} />}
+      {!isLogin && !isPublic && (
+        <Sidebar
+          menuOpen={menuOpen}
+          setMenuOpen={setMenuOpen}
+          installPrompt={installPrompt}
+          onInstallApp={handleInstallApp}
+        />
+      )}
       <main className={isLogin || isPublic ? 'main-login' : 'main'}>
+        {!isOnline && !isLogin && !isPublic && (
+          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="status-dot amber" />
+            <span>Çevrimdışı mod — önbellekteki veriler gösteriliyor</span>
+          </div>
+        )}
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/teklif-yukle" element={<QuoteUpload />} />
