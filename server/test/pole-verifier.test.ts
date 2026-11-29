@@ -4,6 +4,7 @@ import {
   evaluateDecisionScorecard,
   evaluatePoleLocation,
   hammingDistanceHex,
+  reconcileVlmClassification,
   stripJpegExif,
 } from '../src/pole-verifier';
 
@@ -125,5 +126,87 @@ describe('computeDtlMetraj', () => {
     const stringing = computeDtlMetraj(pole, 'stringing');
     expect(stringing.unit).toBe('m');
     expect(stringing.qty).toBe(312);
+  });
+});
+
+describe('reconcileVlmClassification', () => {
+  it('escalates auto_approved to needs_review when DTL expects kose_durdurucu but photo shows tasiyici', () => {
+    const out = reconcileVlmClassification({
+      vlm: {
+        model: 'ptyp-ai',
+        structure_type: 'lattice_steel',
+        pole_function: 'tasiyici',
+        detected_stage: 'completed',
+        insulator_orientation: 'vertical',
+        has_jumpers: false,
+        has_conductors: true,
+        confidence: 88,
+        summary: 'Dikey askı izolatörlü taşıyıcı direk',
+      },
+      expectedTowerType: 'PE1',
+      expectedFunctionRaw: 'KD',
+      poleName: 'D-1',
+      claimedStage: 'completed',
+      currentScore: 89,
+      currentStatus: 'auto_approved',
+      currentScorecard: { flags: [], reasons: [] },
+    });
+    expect(out.escalated).toBe(true);
+    expect(out.newStatus).toBe('needs_review');
+    expect(out.newScore).toBe(69);
+    expect(out.newScorecard.flags.some((f: string) => f.startsWith('VLM_TOWER_FUNCTION_MISMATCH'))).toBe(true);
+  });
+
+  it('keeps auto_approved when VLM matches expected lattice_steel + tasiyici', () => {
+    const out = reconcileVlmClassification({
+      vlm: {
+        model: 'ptyp-ai',
+        structure_type: 'lattice_steel',
+        pole_function: 'tasiyici',
+        detected_stage: 'completed',
+        insulator_orientation: 'vertical',
+        has_jumpers: false,
+        has_conductors: true,
+        confidence: 90,
+        summary: 'Kafes çelik taşıyıcı direk',
+      },
+      expectedTowerType: 'PB1',
+      expectedFunctionRaw: 'T',
+      poleName: 'D-1',
+      claimedStage: 'completed',
+      currentScore: 89,
+      currentStatus: 'auto_approved',
+      currentScorecard: { flags: [], reasons: [] },
+    });
+    expect(out.escalated).toBe(false);
+    expect(out.newStatus).toBe('auto_approved');
+    expect(out.newScore).toBe(89);
+    expect(out.newScorecard.reasons.some((r: string) => r.startsWith('VLM doğrulandı:'))).toBe(true);
+  });
+
+  it('escalates when claimed excavation but VLM sees completed strung tower', () => {
+    const out = reconcileVlmClassification({
+      vlm: {
+        model: 'ptyp-ai',
+        structure_type: 'lattice_steel',
+        pole_function: 'tasiyici',
+        detected_stage: 'completed',
+        insulator_orientation: 'vertical',
+        has_jumpers: false,
+        has_conductors: true,
+        confidence: 85,
+        summary: 'Tamamlanmış hat direği',
+      },
+      expectedTowerType: 'PB1',
+      expectedFunctionRaw: 'T',
+      poleName: 'D-1',
+      claimedStage: 'excavation',
+      currentScore: 85,
+      currentStatus: 'auto_approved',
+      currentScorecard: { flags: [], reasons: [] },
+    });
+    expect(out.escalated).toBe(true);
+    expect(out.newStatus).toBe('needs_review');
+    expect(out.newScorecard.flags.some((f: string) => f.startsWith('VLM_STAGE_MISMATCH'))).toBe(true);
   });
 });

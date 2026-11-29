@@ -660,3 +660,256 @@ export async function upsertHakedisPoolEntry(params: {
 
   return rows[0] || null;
 }
+
+// ============================================================================
+// VLM GÖRSEL DİREK TİPİ & FONKSİYON SINIFLANDIRICI (TÜM DİREK TÜRLERİ)
+// ============================================================================
+
+export type StructureType =
+  | 'lattice_steel'
+  | 'concrete'
+  | 'monopole'
+  | 'portal'
+  | 'wood'
+  | 'excavation_only'
+  | 'unknown';
+
+export type PoleFunctionClass =
+  | 'tasiyici'
+  | 'durdurucu'
+  | 'kose_durdurucu'
+  | 'nihayet'
+  | 'bransman'
+  | 'portal'
+  | 'unknown';
+
+export interface VlmPoleClassification {
+  model: string;
+  structure_type: StructureType;
+  pole_function: PoleFunctionClass;
+  detected_stage: string;
+  insulator_orientation: 'vertical' | 'horizontal' | 'both' | 'none';
+  has_jumpers: boolean;
+  has_conductors: boolean;
+  confidence: number;
+  summary: string;
+  analyzed_at?: string;
+}
+
+const FUNC_LABELS: Record<PoleFunctionClass, string> = {
+  tasiyici: 'Taşıyıcı',
+  durdurucu: 'Durdurucu',
+  kose_durdurucu: 'Köşe Durdurucu',
+  nihayet: 'Nihayet',
+  bransman: 'Branşman',
+  portal: 'Portal',
+  unknown: 'Belirsiz',
+};
+
+const STRUCT_LABELS: Record<StructureType, string> = {
+  lattice_steel: 'Kafes Çelik',
+  concrete: 'Beton',
+  monopole: 'Poligonal Çelik',
+  portal: 'Portal',
+  wood: 'Ağaç',
+  excavation_only: 'Kazı / Temel',
+  unknown: 'Belirsiz',
+};
+
+/** DTL'deki fonksiyon metnini kanonik sınıfa indirger. */
+export function normalizeExpectedFunction(rawFunc: string, towerType = '', poleName = ''): PoleFunctionClass {
+  const f = `${rawFunc || ''} ${poleName || ''}`.toLocaleLowerCase('tr-TR');
+  const t = String(towerType || '').toUpperCase().trim();
+  if (/portal/.test(f) || /^PORTAL/i.test(t)) return 'portal';
+  if (/bran[sş]man|tevzi|\bbr\b/.test(f)) return 'bransman';
+  if (/nihayet|son\s*direk|\bn\d*\b/.test(f) || /^(N|KN|PN)\d*/.test(t)) return 'nihayet';
+  if (/k[oö][sş]e/.test(f) || /^(KD|PK|K\d)/.test(t)) return 'kose_durdurucu';
+  if (/durdurucu|gergi|\bd\b/.test(f) || /^(D|PD|DP)\d*/.test(t)) return 'durdurucu';
+  if (/ta[sş][ıi]y[ıi]c[ıi]|ask[ıi]|\bt\b|\bkt\b/.test(f) || /^(T|KT|PB|PA|3A|2A|1A)/.test(t)) return 'tasiyici';
+  return 'unknown';
+}
+
+/** DTL direk tipinden beklenen gövde yapısını çıkarır. */
+export function normalizeExpectedStructure(towerType: string, poleName = ''): StructureType {
+  const s = `${towerType || ''} ${poleName || ''}`.toLocaleLowerCase('tr-TR');
+  if (/portal/.test(s)) return 'portal';
+  if (/beton|santrif|vibras|\b\d{1,2}\/\d{3,4}\b|^b\d/i.test(s)) return 'concrete';
+  if (/poligon|monopol|boru/.test(s)) return 'monopole';
+  if (/a[ğg]a[çc]|ah[sş]ap/.test(s)) return 'wood';
+  if (/(?:^|\b)(?:p[a-z]\d|3[a-z]|2[a-z]|1[a-z]|kd|kt|k\d|t\d|d\d|n\d|kafes|çelik|celik)/i.test(s)) return 'lattice_steel';
+  return 'unknown';
+}
+
+function isTensionFamily(fn: PoleFunctionClass): boolean {
+  return fn === 'durdurucu' || fn === 'kose_durdurucu' || fn === 'nihayet';
+}
+
+/** Lokal ocr-service /classify-pole-photo (VLM) çağrısı. */
+export async function classifyPolePhotoVlm(
+  buffer: Buffer,
+  filename: string,
+  expected: { tower_type?: string; pole_function?: string; claimed_stage?: string }
+): Promise<VlmPoleClassification | null> {
+  try {
+    const boundary = '----PtypVlmClassify' + Date.now().toString(16);
+    const safeName = (filename || 'pole.jpg').replace(/["\r\n]/g, '_');
+    const head = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeName}"\r\nContent-Type: image/jpeg\r\n\r\n`,
+      'utf8'
+    );
+    const foot = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+    const body = Buffer.concat([head, buffer, foot]);
+    const qs = new URLSearchParams({
+      expected_type: expected.tower_type || '',
+      expected_function: expected.pole_function || '',
+      claimed_stage: expected.claimed_stage || '',
+    });
+    const url = new URL(`${OCR_URL}/classify-pole-photo?${qs.toString()}`);
+    const lib = url.protocol === 'https:' ? https : http;
+
+    const data = await new Promise<any>((resolve, reject) => {
+      const req = lib.request(
+        {
+          hostname: url.hostname,
+          port: url.port || (url.protocol === 'https:' ? 443 : 80),
+          path: url.pathname + url.search,
+          method: 'POST',
+          headers: {
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            'Content-Length': body.length,
+          },
+          timeout: 185_000,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            try {
+              const raw = Buffer.concat(chunks).toString('utf8');
+              if ((res.statusCode || 500) >= 400) return reject(new Error(raw));
+              resolve(JSON.parse(raw));
+            } catch (err) {
+              reject(err);
+            }
+          });
+        }
+      );
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', reject);
+      req.write(body);
+      req.end();
+    });
+
+    if (data && typeof data.structure_type === 'string') {
+      return {
+        model: String(data.model || 'ptyp-ai'),
+        structure_type: data.structure_type,
+        pole_function: data.pole_function || 'unknown',
+        detected_stage: String(data.detected_stage || 'other'),
+        insulator_orientation: data.insulator_orientation || 'none',
+        has_jumpers: Boolean(data.has_jumpers),
+        has_conductors: Boolean(data.has_conductors),
+        confidence: Number(data.confidence || 0),
+        summary: String(data.summary || ''),
+        analyzed_at: new Date().toISOString(),
+      };
+    }
+  } catch (e: any) {
+    console.warn('[PTYP] VLM direk sınıflandırma atlandı:', e?.message || e);
+  }
+  return null;
+}
+
+/**
+ * VLM tespitini DTL beklentisi ve beyan edilen aşama ile çapraz kontrol eder.
+ * Uyuşmazlık varsa puanı günceller, bayrak ekler ve auto_approved -> needs_review'a çeker.
+ */
+export function reconcileVlmClassification(params: {
+  vlm: VlmPoleClassification;
+  expectedTowerType?: string;
+  expectedFunctionRaw?: string;
+  poleName?: string;
+  claimedStage: string;
+  currentScore: number;
+  currentStatus: string;
+  currentScorecard: any;
+}): {
+  newScore: number;
+  newStatus: string;
+  newScorecard: any;
+  escalated: boolean;
+} {
+  const { vlm, expectedTowerType = '', expectedFunctionRaw = '', poleName = '', claimedStage, currentScore, currentStatus, currentScorecard } = params;
+  const sc = { ...(currentScorecard || {}) };
+  const flags: string[] = Array.isArray(sc.flags) ? sc.flags.filter((f: string) => !f.startsWith('VLM_')) : [];
+  const reasons: string[] = Array.isArray(sc.reasons) ? sc.reasons.filter((r: string) => !r.startsWith('VLM ')) : [];
+
+  let penalty = 0;
+  let escalate = false;
+
+  const expFunc = normalizeExpectedFunction(expectedFunctionRaw, expectedTowerType, poleName);
+  const expStruct = normalizeExpectedStructure(expectedTowerType, poleName);
+  const confident = vlm.confidence >= 60;
+
+  // 1. Direk fonksiyonu çapraz kontrolü (Taşıyıcı vs Durdurucu/Köşe/Nihayet/Branşman/Portal)
+  if (confident && expFunc !== 'unknown' && vlm.pole_function !== 'unknown' && vlm.structure_type !== 'excavation_only') {
+    const bothTension = isTensionFamily(expFunc) && isTensionFamily(vlm.pole_function);
+    const exactMatch = expFunc === vlm.pole_function;
+    if (exactMatch || bothTension) {
+      reasons.push(`VLM doğrulandı: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
+    } else {
+      penalty += 20;
+      escalate = true;
+      flags.push(
+        `VLM_TOWER_FUNCTION_MISMATCH: DTL beklentisi "${FUNC_LABELS[expFunc]}", fotoğrafta "${FUNC_LABELS[vlm.pole_function]}" tespit edildi (%${vlm.confidence}).`
+      );
+    }
+  } else if (confident && vlm.structure_type !== 'unknown') {
+    reasons.push(`VLM tespit: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
+  }
+
+  // 2. Gövde yapısı çapraz kontrolü (Kafes Çelik vs Beton vs Poligonal vs Portal)
+  if (
+    confident &&
+    expStruct !== 'unknown' &&
+    vlm.structure_type !== 'unknown' &&
+    vlm.structure_type !== 'excavation_only' &&
+    expStruct !== vlm.structure_type
+  ) {
+    penalty += 15;
+    escalate = true;
+    flags.push(
+      `VLM_STRUCTURE_MISMATCH: DTL direk yapısı "${STRUCT_LABELS[expStruct]}", fotoğrafta "${STRUCT_LABELS[vlm.structure_type]}" görünüyor.`
+    );
+  }
+
+  // 3. Ciddi aşama çelişkisi kontrolü (Kazı/Temel seçilip tel çekilmiş bitmiş direk yüklenmesi vb.)
+  const isEarlyClaimed = claimedStage === 'excavation' || claimedStage === 'foundation';
+  const isLateClaimed = claimedStage === 'erection' || claimedStage === 'stringing' || claimedStage === 'completed';
+  if (confident && isEarlyClaimed && (vlm.detected_stage === 'stringing' || vlm.detected_stage === 'completed')) {
+    penalty += 20;
+    escalate = true;
+    flags.push(
+      `VLM_STAGE_MISMATCH: Beyan edilen aşama "${claimedStage}", ancak fotoğrafta montajı/tel çekimi yapılmış direk tespit edildi.`
+    );
+  } else if (confident && isLateClaimed && vlm.structure_type === 'excavation_only') {
+    penalty += 20;
+    escalate = true;
+    flags.push(
+      `VLM_STAGE_MISMATCH: Beyan edilen aşama "${claimedStage}", ancak fotoğrafta yalnızca kazı/temel görünüyor.`
+    );
+  }
+
+  const newScore = Math.max(0, Math.min(100, currentScore - penalty));
+  // Manuel kararları (manual_approved / manual_rejected) asla ezme
+  let newStatus = currentStatus;
+  if (escalate && currentStatus === 'auto_approved') {
+    newStatus = 'needs_review';
+  }
+
+  sc.flags = flags;
+  sc.reasons = reasons;
+  sc.vlm = vlm;
+
+  return { newScore, newStatus, newScorecard: sc, escalated: escalate && currentStatus === 'auto_approved' };
+}

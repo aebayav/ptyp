@@ -48,6 +48,7 @@ app = FastAPI(title="PTYP OCR Servisi", version="2.1.0")
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 VISION_MODEL = os.environ.get("VISION_MODEL", "paddleocr-vl")
+POLE_CLASSIFY_MODEL = os.environ.get("POLE_CLASSIFY_MODEL", "ptyp-ai")
 CONF_THRESHOLD = float(os.environ.get("CONF_THRESHOLD", "0.85"))
 # Ollama çağrısı kaç kez denenir / kaç sn beklenir (0 = devre dışı)
 OLLAMA_ATTEMPTS = int(os.environ.get("OLLAMA_ATTEMPTS", "2"))
@@ -2800,5 +2801,116 @@ async def verify_pole_photo_endpoint(file: UploadFile = File(...), stage: str = 
     except Exception as e:
         log.exception("Fotoğraf doğrulama hatası")
         return JSONResponse(status_code=500, content={"error": f"Görsel analiz hatası: {e}"})
+
+
+POLE_CLASSIFY_PROMPT = (
+    "Sen bir elektrik nakil hattı (ENH) şantiye mühendisisin. Bu saha fotoğrafını incele ve YALNIZCA geçerli bir JSON nesnesi döndür (başka açıklama veya markdown yazma).\n"
+    "Kurallar:\n"
+    "- structure_type: 'lattice_steel' (çelik kafes direk), 'concrete' (beton direk), 'monopole' (poligonal/boru çelik direk), 'portal' (trafo/şalt portal gantri), 'wood' (ağaç direk), 'excavation_only' (sadece kazı/temel/beton, henüz direk yok), 'unknown'\n"
+    "- pole_function: 'tasiyici' (izolatörler konsoldan DİKEY aşağı sarkar, iletken düz geçer, köprü/jumper teli yok), "
+    "'durdurucu' (iletkenler konsola YATAY gergi izolatörleriyle bağlı ve alttan sarkan köprü/jumper telleri var, düz hat), "
+    "'kose_durdurucu' (yatay gergi izolatörleri + jumper köprü telleri + belirgin hat yön değişimi/kırılma açısı), "
+    "'nihayet' (hat sonu tek yön gergi), 'bransman' (yan kola ayrılan tevzi direği), 'portal' (şalt sahası çıkışı), 'unknown'\n"
+    "- detected_stage: 'excavation' (kazı/çukur), 'foundation' (kalıp/demir/temel betonu), 'erection' (direk dikilmiş ama tel çekilmemiş), 'stringing' (tel/iletken çekimi yapılıyor veya çekilmiş), 'completed' (tamamlanmış hat), 'other'\n"
+    "- insulator_orientation: 'vertical', 'horizontal', 'both', 'none'\n"
+    "- has_jumpers: true veya false\n"
+    "- has_conductors: true veya false\n"
+    "- confidence: 0 ile 100 arası tam sayı\n"
+    "- summary: En fazla 12 kelimelik kısa Türkçe teknik özet.\n"
+    'Örnek çıktı: {"structure_type":"lattice_steel","pole_function":"tasiyici","detected_stage":"completed","insulator_orientation":"vertical","has_jumpers":false,"has_conductors":true,"confidence":88,"summary":"Çelik kafes direk, dikey askı izolatörlü taşıyıcı tip, iletkenler çekilmiş"}'
+)
+
+
+def _extract_json_obj(raw: str) -> dict | None:
+    s = (raw or "").strip()
+    if "<think>" in s:
+        s = re.sub(r"<think>.*?(?:</think>|$)", "", s, flags=re.S).strip()
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s, flags=re.I | re.S).strip()
+    m = re.search(r"\{[\s\S]*\}", s)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except Exception:
+        return None
+
+
+@app.post("/classify-pole-photo")
+async def classify_pole_photo_endpoint(
+    file: UploadFile = File(...),
+    expected_type: str = "",
+    expected_function: str = "",
+    claimed_stage: str = "",
+):
+    """VLM (ptyp-ai / Qwen3.5-4B) ile saha fotoğrafından tüm direk yapı/fonksiyon türlerini sınıflandırır."""
+    buf = await file.read()
+    if not buf:
+        return JSONResponse(status_code=400, content={"error": "Boş görsel"})
+    arr = np.frombuffer(buf, np.uint8)
+    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if bgr is None:
+        return JSONResponse(status_code=400, content={"error": "Görsel çözümlenemedi"})
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    b64 = await asyncio.to_thread(encode_b64, rgb, 768, ".jpg")
+
+    async with _ocr_lock:
+        try:
+            r = await _http().post(
+                f"{OLLAMA_URL}/api/generate",
+                json={
+                    "model": POLE_CLASSIFY_MODEL,
+                    "prompt": POLE_CLASSIFY_PROMPT,
+                    "images": [b64],
+                    "stream": False,
+                    "think": False,
+                    "keep_alive": OLLAMA_KEEP_ALIVE,
+                    "options": {
+                        "num_ctx": 1536,
+                        "num_batch": 512,
+                        "num_thread": OLLAMA_NUM_THREADS,
+                        "num_predict": 220,
+                        "temperature": 0,
+                        "top_k": 1,
+                        "seed": 42,
+                    },
+                },
+                timeout=180,
+            )
+        except Exception as e:
+            return JSONResponse(status_code=502, content={"error": f"VLM bağlantı hatası: {e}"})
+
+    if r.status_code != 200:
+        return JSONResponse(status_code=502, content={"error": f"VLM HTTP {r.status_code}"})
+
+    raw_resp = (r.json().get("response") or "").strip()
+    parsed = _extract_json_obj(raw_resp)
+    if not parsed:
+        return JSONResponse(status_code=502, content={"error": "VLM JSON ayrıştırılamadı", "raw": raw_resp[:300]})
+
+    valid_struct = {"lattice_steel", "concrete", "monopole", "portal", "wood", "excavation_only", "unknown"}
+    valid_func = {"tasiyici", "durdurucu", "kose_durdurucu", "nihayet", "bransman", "portal", "unknown"}
+    valid_stage = {"excavation", "foundation", "erection", "stringing", "completed", "other"}
+    valid_ins = {"vertical", "horizontal", "both", "none"}
+
+    st = str(parsed.get("structure_type") or "unknown").strip().lower()
+    fn = str(parsed.get("pole_function") or "unknown").strip().lower()
+    ds = str(parsed.get("detected_stage") or "other").strip().lower()
+    ins = str(parsed.get("insulator_orientation") or "none").strip().lower()
+
+    return {
+        "model": POLE_CLASSIFY_MODEL,
+        "structure_type": st if st in valid_struct else "unknown",
+        "pole_function": fn if fn in valid_func else "unknown",
+        "detected_stage": ds if ds in valid_stage else "other",
+        "insulator_orientation": ins if ins in valid_ins else "none",
+        "has_jumpers": bool(parsed.get("has_jumpers")),
+        "has_conductors": bool(parsed.get("has_conductors")),
+        "confidence": max(0, min(100, int(parsed.get("confidence") or 0))),
+        "summary": str(parsed.get("summary") or "").strip()[:220],
+        "expected_type": expected_type,
+        "expected_function": expected_function,
+        "claimed_stage": claimed_stage,
+    }
+
 
 

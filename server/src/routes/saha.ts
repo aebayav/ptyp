@@ -18,8 +18,10 @@ import {
 } from '../work-plan-generator';
 import {
   analyzePhotoLocal,
+  classifyPolePhotoVlm,
   evaluateDecisionScorecard,
   evaluatePoleLocation,
+  reconcileVlmClassification,
   stripJpegExif,
   upsertHakedisPoolEntry,
 } from '../pole-verifier';
@@ -425,6 +427,13 @@ router.post('/:id/photos', upload.array('photos', 6), async (req: Request, res: 
       status_updated: statusUpdated,
       hakedis_pool_entry: poolEntry,
     });
+
+    // Arka planda VLM (ptyp-ai) direk tipi ve fonksiyon doğrulaması başlat (yüklemeyi bloklamaz)
+    if (bestDecision?.id) {
+      void runVlmInspectionForPhoto(bestDecision.id).catch((err) =>
+        console.warn('[PTYP] arka plan VLM fotoğraf analizi hatası:', err?.message || err)
+      );
+    }
   } catch (e) {
     // Henüz DB'ye bağlanmamış foto dosyalarını temizle (yetim dosya kalmasın)
     for (const p of writtenFiles) {
@@ -436,6 +445,79 @@ router.post('/:id/photos', upload.array('photos', 6), async (req: Request, res: 
     }
     next(e);
   }
+});
+
+// Arka plan veya isteğe bağlı VLM direk türü/fonksiyon doğrulaması
+async function runVlmInspectionForPhoto(photoId: number) {
+  const phRes = await pool.query('SELECT * FROM pole_photos WHERE id = $1', [photoId]);
+  if (phRes.rowCount === 0) return null;
+  const ph = phRes.rows[0];
+  const filePath = path.join(SAHA_DIR, ph.file_path);
+  if (!fs.existsSync(filePath)) return null;
+
+  const poleRes = await pool.query(
+    `SELECT idx, name, meta, meta->>'tower_type' AS tower_type FROM poles WHERE project_id = $1 AND idx = $2`,
+    [ph.project_id, ph.pole_idx]
+  );
+  const pole = poleRes.rows[0] || { idx: ph.pole_idx, name: `D-${ph.pole_idx}`, tower_type: '' };
+  const dtlRes = await pool.query('SELECT rows FROM project_dtl WHERE project_id = $1', [ph.project_id]);
+  const dtlRows: any[] = Array.isArray(dtlRes.rows[0]?.rows) ? dtlRes.rows[0].rows : [];
+  const dtlRow = dtlRows.find((r) => String(r?.pole || '').trim() === String(pole.name || '').trim()) || null;
+
+  const expectedType = String(dtlRow?.tower_type || pole.tower_type || '');
+  const expectedFunc = String(dtlRow?.function || pole.meta?.pole_function || '');
+  const buf = fs.readFileSync(filePath);
+  const vlm = await classifyPolePhotoVlm(buf, ph.file_path, {
+    tower_type: expectedType,
+    pole_function: expectedFunc,
+    claimed_stage: ph.stage || '',
+  });
+  if (!vlm) return null;
+
+  const rec = reconcileVlmClassification({
+    vlm,
+    expectedTowerType: expectedType,
+    expectedFunctionRaw: expectedFunc,
+    poleName: pole.name,
+    claimedStage: ph.stage || '',
+    currentScore: Number(ph.decision_score ?? 0),
+    currentStatus: String(ph.decision_status || 'auto_approved'),
+    currentScorecard: ph.scorecard || {},
+  });
+
+  await pool.query(
+    `UPDATE pole_photos
+     SET decision_score = $1, decision_status = $2, scorecard = $3::jsonb
+     WHERE id = $4`,
+    [rec.newScore, rec.newStatus, JSON.stringify(rec.newScorecard), photoId]
+  );
+
+  if (rec.escalated) {
+    await pool.query(
+      `UPDATE hakedis_pool
+       SET status = CASE WHEN status = 'ready' THEN 'pending_review' ELSE status END,
+           decision_score = $1,
+           updated_at = now()
+       WHERE evidence_photo_id = $2`,
+      [rec.newScore, photoId]
+    );
+  }
+  return {
+    id: photoId,
+    decision_score: rec.newScore,
+    decision_status: rec.newStatus,
+    scorecard: rec.newScorecard,
+    vlm,
+  };
+}
+
+// Teknik Ofis: Tek fotoğraf için VLM direk türü analizini elle tetikle
+router.post('/photos/:id/analyze-vlm', requireRole('owner'), async (req: Request, res: Response) => {
+  const photoId = Number(req.params.id);
+  if (!Number.isInteger(photoId) || photoId <= 0) return res.status(400).json({ error: 'Geçersiz fotoğraf.' });
+  const out = await runVlmInspectionForPhoto(photoId);
+  if (!out) return res.status(502).json({ error: 'VLM analizi yapılamadı (OCR/Ollama servisini kontrol edin).' });
+  res.json(out);
 });
 
 // Teknik Ofis Fotoğraf İnceleme Kararı (Onayla / Reddet) — İş Sahibi

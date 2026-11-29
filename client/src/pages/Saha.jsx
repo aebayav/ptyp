@@ -104,6 +104,7 @@ export default function Saha() {
   // Fotoğraf & Kanıt Karnesi İnceleme Modalı
   const [inspectPhoto, setInspectPhoto] = useState(null); // { photo, pole }
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [vlmBusy, setVlmBusy] = useState(false);
   const [reviewNoteInput, setReviewNoteInput] = useState('');
 
   // Hakediş Havuzu (hakedis_pool)
@@ -1773,6 +1774,97 @@ export default function Saha() {
                 </ul>
               </div>
             )}
+
+            {/* VLM Görsel Direk Türü & Fonksiyon Analizi */}
+            <div
+              style={{
+                border: '1px solid var(--border)',
+                borderRadius: 8,
+                padding: '10px 12px',
+                marginBottom: 12,
+                background: 'var(--soft-bg)',
+                fontSize: 12.5,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <strong>Görsel direk tipi analizi</strong>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={vlmBusy}
+                    onClick={async () => {
+                      setVlmBusy(true);
+                      try {
+                        const res = await api.post(`/api/saha/photos/${inspectPhoto.photo.id}/analyze-vlm`, {});
+                        setInspectPhoto((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                photo: {
+                                  ...prev.photo,
+                                  decision_score: res.decision_score,
+                                  decision_status: res.decision_status,
+                                  scorecard: res.scorecard,
+                                },
+                              }
+                            : prev
+                        );
+                        await load();
+                        if (tab === 'pool') await loadPool();
+                      } catch (err) {
+                        setMsg({ type: 'err', text: err.message });
+                      } finally {
+                        setVlmBusy(false);
+                      }
+                    }}
+                  >
+                    {vlmBusy ? 'Analiz ediliyor…' : inspectPhoto.photo.scorecard?.vlm ? 'Yeniden analiz et' : 'Analiz et'}
+                  </button>
+                )}
+              </div>
+              {inspectPhoto.photo.scorecard?.vlm ? (() => {
+                const v = inspectPhoto.photo.scorecard.vlm;
+                const sLbl = {
+                  lattice_steel: 'Kafes çelik',
+                  concrete: 'Beton',
+                  monopole: 'Poligonal çelik',
+                  portal: 'Portal',
+                  wood: 'Ağaç',
+                  excavation_only: 'Kazı / Temel',
+                  unknown: 'Belirsiz',
+                }[v.structure_type] || v.structure_type;
+                const fLbl = {
+                  tasiyici: 'Taşıyıcı',
+                  durdurucu: 'Durdurucu',
+                  kose_durdurucu: 'Köşe durdurucu',
+                  nihayet: 'Nihayet',
+                  bransman: 'Branşman',
+                  portal: 'Portal',
+                  unknown: 'Belirsiz',
+                }[v.pole_function] || v.pole_function;
+                const iLbl = {
+                  vertical: 'Dikey askı',
+                  horizontal: 'Yatay gergi',
+                  both: 'Karma',
+                  none: 'Yok',
+                }[v.insulator_orientation] || v.insulator_orientation;
+                return (
+                  <div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <span className="badge badge-blue">{sLbl}</span>
+                      <span className="badge badge-amber">{fLbl}</span>
+                      <span className="badge badge-gray">İzolatör: {iLbl}</span>
+                      {v.has_jumpers && <span className="badge badge-gray">Jumper var</span>}
+                      <span className="badge badge-gray mono">%{v.confidence}</span>
+                    </div>
+                    {v.summary && <div className="muted">{v.summary}</div>}
+                  </div>
+                );
+              })() : (
+                <div className="muted">Arka planda görsel direk tipi analizi bekleniyor.</div>
+              )}
+            </div>
 
             {isOwner && (
               <div style={{ borderTop: '1px solid var(--border, #dbe2ea)', paddingTop: 10, marginTop: 10 }}>
