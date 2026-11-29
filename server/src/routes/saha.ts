@@ -452,7 +452,7 @@ async function runVlmInspectionForPhoto(photoId: number) {
   const phRes = await pool.query('SELECT * FROM pole_photos WHERE id = $1', [photoId]);
   if (phRes.rowCount === 0) return null;
   const ph = phRes.rows[0];
-  const filePath = path.join(SAHA_DIR, ph.file_path);
+  const filePath = path.join(PHOTOS_DIR, String(ph.project_id), ph.filename);
   if (!fs.existsSync(filePath)) return null;
 
   const poleRes = await pool.query(
@@ -467,7 +467,7 @@ async function runVlmInspectionForPhoto(photoId: number) {
   const expectedType = String(dtlRow?.tower_type || pole.tower_type || '');
   const expectedFunc = String(dtlRow?.function || pole.meta?.pole_function || '');
   const buf = fs.readFileSync(filePath);
-  const vlm = await classifyPolePhotoVlm(buf, ph.file_path, {
+  const vlm = await classifyPolePhotoVlm(buf, ph.filename || 'pole.jpg', {
     tower_type: expectedType,
     pole_function: expectedFunc,
     claimed_stage: ph.stage || '',

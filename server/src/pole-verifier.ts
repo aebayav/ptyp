@@ -718,25 +718,36 @@ const STRUCT_LABELS: Record<StructureType, string> = {
 
 /** DTL'deki fonksiyon metnini kanonik sınıfa indirger. */
 export function normalizeExpectedFunction(rawFunc: string, towerType = '', poleName = ''): PoleFunctionClass {
-  const f = `${rawFunc || ''} ${poleName || ''}`.toLocaleLowerCase('tr-TR');
+  const f = String(rawFunc || '').toLocaleLowerCase('tr-TR').trim();
+  const p = String(poleName || '').toLocaleLowerCase('tr-TR').trim();
   const t = String(towerType || '').toUpperCase().trim();
-  if (/portal/.test(f) || /^PORTAL/i.test(t)) return 'portal';
+
+  if (/portal/.test(f) || /portal/.test(p) || /^PORTAL/i.test(t)) return 'portal';
   if (/bran[sş]man|tevzi|\bbr\b/.test(f)) return 'bransman';
-  if (/nihayet|son\s*direk|\bn\d*\b/.test(f) || /^(N|KN|PN)\d*/.test(t)) return 'nihayet';
-  if (/k[oö][sş]e/.test(f) || /^(KD|PK|K\d)/.test(t)) return 'kose_durdurucu';
-  if (/durdurucu|gergi|\bd\b/.test(f) || /^(D|PD|DP)\d*/.test(t)) return 'durdurucu';
-  if (/ta[sş][ıi]y[ıi]c[ıi]|ask[ıi]|\bt\b|\bkt\b/.test(f) || /^(T|KT|PB|PA|3A|2A|1A)/.test(t)) return 'tasiyici';
+  if (/nihayet|son\s*direk|\bn\d*\b/.test(f)) return 'nihayet';
+  if (/k[oö][sş]e|\bkd\b/.test(f)) return 'kose_durdurucu';
+  if (/durdurucu|gergi|\bd\b/.test(f)) return 'durdurucu';
+  if (/ta[sş][ıi]y[ıi]c[ıi]|ask[ıi]|\bt\b|\bkt\b/.test(f)) return 'tasiyici';
+
+  // Fonksiyon alanı boşsa direk tip kodundan çıkarım yap (örn. PA, PB, KD, N, 3A, 3B)
+  if (/^(N|KN|PN)\d*/.test(t)) return 'nihayet';
+  if (/^(KD|PK|K\d)/.test(t)) return 'kose_durdurucu';
+  if (/^(D|PD|DP)\d*/.test(t)) return 'durdurucu';
+  if (/^(T|KT|PB|PA|3A|2A|1A)/.test(t)) return 'tasiyici';
   return 'unknown';
 }
 
 /** DTL direk tipinden beklenen gövde yapısını çıkarır. */
 export function normalizeExpectedStructure(towerType: string, poleName = ''): StructureType {
-  const s = `${towerType || ''} ${poleName || ''}`.toLocaleLowerCase('tr-TR');
+  const t = String(towerType || '').toLocaleLowerCase('tr-TR').trim();
+  const s = `${t} ${String(poleName || '').toLocaleLowerCase('tr-TR')}`;
   if (/portal/.test(s)) return 'portal';
-  if (/beton|santrif|vibras|\b\d{1,2}\/\d{3,4}\b|^b\d/i.test(s)) return 'concrete';
+  if (/beton|santrif|vibras|\b\d{1,2}\/\d{3,4}\b/.test(s) || /^b\d/i.test(t)) return 'concrete';
   if (/poligon|monopol|boru/.test(s)) return 'monopole';
   if (/a[ğg]a[çc]|ah[sş]ap/.test(s)) return 'wood';
-  if (/(?:^|\b)(?:p[a-z]\d|3[a-z]|2[a-z]|1[a-z]|kd|kt|k\d|t\d|d\d|n\d|kafes|çelik|celik)/i.test(s)) return 'lattice_steel';
+  if (/kafes|çelik|celik/.test(s) || /(?:^|\b)(?:p[a-z]\d*|3[a-z]|2[a-z]|1[a-z]|kd|kt|k\d|t\d|d\d|n\d)/i.test(t)) {
+    return 'lattice_steel';
+  }
   return 'unknown';
 }
 
