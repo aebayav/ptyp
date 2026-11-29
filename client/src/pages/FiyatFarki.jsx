@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import Modal from '../components/Modal';
 import { fmtMoney, useProjects, ProjectBar } from '../utils';
@@ -7,6 +8,7 @@ export default function FiyatFarki() {
   const { projects, projectId, setProjectId } = useProjects();
   const [indices, setIndices] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ period: '', index_name: 'TUFE', value: '', notes: '' });
@@ -87,6 +89,25 @@ export default function FiyatFarki() {
     }
   }
 
+  // TCMB'den son 24 ay resmi TÜFE + Yİ-ÜFE endekslerini toplu çek
+  async function syncFromTcmb() {
+    if (projectId == null || syncBusy) return;
+    setSyncBusy(true);
+    setMsg(null);
+    try {
+      const d = await api.post('/api/fiyat-farki/sync', { project_id: projectId, months: 24 });
+      await load();
+      setMsg({
+        type: 'ok',
+        text: `TCMB verileri güncellendi (${d.synced} kayıt · son dönem ${d.latest_tufe || d.latest_ufe || '—'})`,
+      });
+    } catch (err) {
+      setMsg({ type: 'err', text: err.message });
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
   async function removeIndex(id) {
     if (!window.confirm('Endeks kaydı silinsin mi?')) return;
     try {
@@ -114,12 +135,19 @@ export default function FiyatFarki() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Fiyat Farkı</h1>
-          <p className="sub">TÜİK endeksleriyle Pn formülü — hakediş fiyat farkı hesabı</p>
+          <h1>Fiyat farkı</h1>
+          <p className="sub">TÜİK/TCMB enflasyon endeksleriyle Pn hakediş fiyat farkı hesabı</p>
         </div>
-        <button className="btn btn-accent" onClick={() => setEditing(true)} disabled={projectId == null}>
-          + Endeks Ekle
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn" onClick={syncFromTcmb} disabled={projectId == null || syncBusy}>
+            <RefreshCw size={16} strokeWidth={1.5} />
+            <span>{syncBusy ? 'Güncelleniyor…' : 'TCMB enflasyonlarını çek'}</span>
+          </button>
+          <button className="btn btn-primary" onClick={() => setEditing(true)} disabled={projectId == null}>
+            <Plus size={16} strokeWidth={1.5} />
+            <span>Endeks ekle</span>
+          </button>
+        </div>
       </div>
 
       <ProjectBar projects={projects} projectId={projectId} onChange={setProjectId} />

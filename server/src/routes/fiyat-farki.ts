@@ -6,6 +6,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { requireAuth, requireRole } from '../auth';
 import { config } from '../config';
+import { fetchTcmbSeries } from '../tcmb-inflation';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner'));
@@ -62,67 +63,116 @@ router.delete('/:id', async (req: Request, res: Response) => {
   res.status(204).end();
 });
 
-// ---------- Otomatik endeks çekme (TCMB EVDS → TÜİK endeks değerleri) ----------
+// ---------- Otomatik endeks çekme (EVDS varsa EVDS, yoksa TCMB kamuya açık tablo) ----------
 // POST /api/fiyat-farki/fetch { project_id, period: 'YYYY-MM', index_name }
-// Çekilen değer price_indices'e upsert edilir ve kayıt döner.
 router.post('/fetch', async (req: Request, res: Response) => {
   const pid = Number(req.body?.project_id);
   const period = String(req.body?.period || '').trim();
-  const indexName = String(req.body?.index_name || 'TUFE').toUpperCase().trim();
+  const rawIdx = String(req.body?.index_name || 'TUFE').toUpperCase().trim();
+  const indexName: 'TUFE' | 'YI-UFE' = rawIdx === 'UFE' || rawIdx === 'YI-UFE' ? 'YI-UFE' : 'TUFE';
   if (!Number.isInteger(pid) || pid <= 0) return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
-  if (!validPeriod(period)) return res.status(400).json({ error: 'Periyot YYYY-AA biçiminde olmalı (ör. 2026-03).' });
+  if (!validPeriod(period)) return res.status(400).json({ error: 'Periyot YYYY-AA biçiminde olmalı (ör. 2026-10).' });
 
-  if (!config.evdsApiKey) {
-    return res.status(503).json({
-      error:
-        'Otomatik çekme için EVDS_API_KEY tanımlı değil. Ücretsiz anahtar alın: evds2.tcmb.gov.tr → kayıt ol → API anahtarı; sonra server/.env dosyasına EVDS_API_KEY ekleyin ve ptyp servisini yeniden başlatın.',
-    });
-  }
-  let series: string | null = null;
-  if (indexName === 'TUFE') series = config.evdsSeriesTuie || null;
-  else if (indexName === 'UFE' || indexName === 'YI-UFE') series = config.evdsSeriesUfe || null;
-  if (!series) {
-    return res.status(400).json({
-      error: `"${indexName}" için EVDS seri kodu tanımlı değil. server/.env dosyasına EVDS_SERIES_${indexName.replace(/[^A-Z]/g, '')} ekleyin.`,
-    });
+  // 1) EVDS API anahtarı tanımlıysa resmi EVDS2/3 uç noktasını dene
+  if (config.evdsApiKey) {
+    const series = indexName === 'TUFE' ? config.evdsSeriesTuie : config.evdsSeriesUfe;
+    if (series) {
+      const dd = `01-${period.slice(5)}-${period.slice(0, 4)}`;
+      const url = `https://evds2.tcmb.gov.tr/service/evds/series=${series}&startDate=${dd}&endDate=${dd}&type=json`;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 12000);
+        const resp = await fetch(url, { signal: ctrl.signal, headers: { key: config.evdsApiKey } });
+        clearTimeout(t);
+        const raw: any = await resp.json().catch(() => null);
+        if (resp.ok && raw && Array.isArray(raw.items) && raw.items.length > 0) {
+          const item = raw.items[0];
+          const valueKey = Object.keys(item).find((k: string) => k !== 'Tarih' && k !== 'UNIXTIME');
+          const value = Number(item[valueKey ?? '']);
+          if (valueKey && Number.isFinite(value) && value > 0) {
+            const { rows } = await pool.query(
+              `INSERT INTO price_indices (project_id, period, index_name, value, notes)
+               VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (project_id, period, index_name) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes
+               RETURNING *`,
+              [pid, period, rawIdx, value, `Otomatik: EVDS ${series}`]
+            );
+            return res.status(201).json({ ...rows[0], source: 'EVDS', series });
+          }
+        }
+      } catch {
+        // EVDS erişilemezse kamuya açık TCMB tablosuna düş
+      }
+    }
   }
 
-  const dd = `01-${period.slice(5)}-${period.slice(0, 4)}`; // 01-MM-YYYY (EVDS biçimi)
-  const url = `https://evds2.tcmb.gov.tr/service/evds/series=${series}&startDate=${dd}&endDate=${dd}&type=json&key=${config.evdsApiKey}`;
-  let raw: any;
+  // 2) Anahtarsız resmi kaynak: TCMB kamuya açık enflasyon tablosu
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 12000);
-    const resp = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(t);
-    raw = await resp.json().catch(() => null);
-    if (!resp.ok || !raw || !Array.isArray(raw.items) || raw.items.length === 0) {
-      return res.status(502).json({
-        error:
-          'EVDS\'den veri alınamadı (anahtar geçersiz veya servis yanıt vermedi). Anahtarı ve seri kodunu kontrol edin.',
+    const seriesRows = await fetchTcmbSeries(indexName);
+    const match = seriesRows.find((r) => r.period === period);
+    if (!match) {
+      const latest = seriesRows[seriesRows.length - 1]?.period || '—';
+      return res.status(404).json({
+        error: `${period} dönemi TCMB tablosunda henüz yok (en güncel: ${latest}).`,
       });
     }
+    const { rows } = await pool.query(
+      `INSERT INTO price_indices (project_id, period, index_name, value, notes)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (project_id, period, index_name) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes
+       RETURNING *`,
+      [pid, period, rawIdx, match.value, match.notes]
+    );
+    return res.status(201).json({ ...rows[0], source: 'TCMB' });
   } catch (e: any) {
-    return res.status(502).json({ error: 'EVDS\'ye ulaşılamadı: ' + (e?.name === 'AbortError' ? 'zaman aşımı.' : e?.message || 'bağlantı hatası.') });
+    return res.status(502).json({
+      error: 'TCMB enflasyon verisi alınamadı: ' + (e?.name === 'AbortError' ? 'zaman aşımı.' : e?.message || 'bağlantı hatası.'),
+    });
   }
+});
 
-  // EVDS JSON: { items: [{ Tarih: '2026-03', <SERİ>: 1125.42 }] } — anahtar adı değişken,
-  // 'Tarih' dışındaki ilk alanı al
-  const item = raw.items[0];
-  const valueKey = Object.keys(item).find((k: string) => k !== 'Tarih');
-  const value = Number(item[valueKey ?? '']);
-  if (!valueKey || !Number.isFinite(value) || value <= 0) {
-    return res.status(502).json({ error: `EVDS yanıtında ${period} için değer bulunamadı.` });
+// ---------- Toplu otomatik senkronizasyon (son N ay TÜFE + Yİ-ÜFE) ----------
+// POST /api/fiyat-farki/sync { project_id, months?: 24 }
+router.post('/sync', async (req: Request, res: Response) => {
+  const pid = Number(req.body?.project_id);
+  const months = Math.min(60, Math.max(3, Number(req.body?.months || 24)));
+  if (!Number.isInteger(pid) || pid <= 0) return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
+
+  try {
+    const [tufeAll, ufeAll] = await Promise.all([
+      fetchTcmbSeries('TUFE'),
+      fetchTcmbSeries('YI-UFE'),
+    ]);
+    const toSave = [...tufeAll.slice(-months), ...ufeAll.slice(-months)];
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const item of toSave) {
+        await client.query(
+          `INSERT INTO price_indices (project_id, period, index_name, value, notes)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (project_id, period, index_name) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes`,
+          [pid, item.period, item.index_name, item.value, item.notes]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    res.json({
+      synced: toSave.length,
+      latest_tufe: tufeAll[tufeAll.length - 1]?.period || null,
+      latest_ufe: ufeAll[ufeAll.length - 1]?.period || null,
+      source: 'TCMB',
+    });
+  } catch (e: any) {
+    res.status(502).json({
+      error: 'TCMB enflasyon verileri çekilemedi: ' + (e?.name === 'AbortError' ? 'zaman aşımı.' : e?.message || 'bağlantı hatası.'),
+    });
   }
-
-  const { rows } = await pool.query(
-    `INSERT INTO price_indices (project_id, period, index_name, value, notes)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (project_id, period, index_name) DO UPDATE SET value = EXCLUDED.value, notes = EXCLUDED.notes
-     RETURNING *`,
-    [pid, period, indexName, value, `Otomatik: EVDS ${series}`]
-  );
-  res.status(201).json({ ...rows[0], source: 'EVDS', series });
 });
 
 // Pn hesabı: GET /api/fiyat-farki/compute?project_id=&index_name=&base=&current=&amount=

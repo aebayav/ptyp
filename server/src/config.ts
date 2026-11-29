@@ -32,7 +32,7 @@ export const config = {
   // Ücretsiz anahtar: https://evds2.tcmb.gov.tr → kayıt → API anahtarı.
   evdsApiKey: process.env.EVDS_API_KEY || '',
   evdsSeriesTuie: process.env.EVDS_SERIES_TUFE || 'TP.FG.J0', // TÜFE (2003=100)
-  evdsSeriesUfe: process.env.EVDS_SERIES_UFE || '', // ÜFE serisi isteğe bağlı tanımlanır
+  evdsSeriesUfe: process.env.EVDS_SERIES_UFE || 'TP.TUFE1YI.T1', // Yİ-ÜFE (2003=100)
 };
 
 /**
