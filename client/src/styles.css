@@ -261,6 +261,29 @@ textarea:focus-visible {
   flex: 1;
   padding: 12px 12px 16px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(237, 237, 237, 0.14) transparent;
+}
+
+.sidebar nav::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar nav::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sidebar nav:hover::-webkit-scrollbar-thumb {
+  background: rgba(237, 237, 237, 0.16);
+}
+
+.sidebar nav::-webkit-scrollbar-thumb:hover {
+  background: rgba(237, 237, 237, 0.28);
 }
 
 .sidebar nav a {
