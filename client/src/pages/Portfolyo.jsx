@@ -1,15 +1,41 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import Modal from '../components/Modal';
 import { fmtMoney, fmtDate, useProjects } from '../utils';
+
+const TYPE_LABELS = { enh: 'ENH', tm: 'Trafo Merkezi', trafo: 'Trafo Merkezi', ges: 'GES', res: 'RES' };
+const EMPTY_PROJ = { name: '', type: 'enh', capacity: '', employer: '', contract_no: '', start_date: '', end_date: '' };
 
 // Portföy genel bakış: tüm projeler tek tabloda — ilerleme, saha, hakediş ve uyarılar.
 // Satır sıralaması sunucudan gelir (uyarı çok → ilerleme yüksek).
 export default function Portfolyo() {
-  const { setProjectId } = useProjects();
+  const { setProjectId, reload: reloadProjects } = useProjects();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [newOpen, setNewOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_PROJ);
+  const [formErr, setFormErr] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submitNewProject(e) {
+    e.preventDefault();
+    setSaving(true);
+    setFormErr(null);
+    try {
+      const created = await api.post('/api/projects', form);
+      setNewOpen(false);
+      setForm(EMPTY_PROJ);
+      if (created?.id) setProjectId(created.id);
+      if (reloadProjects) reloadProjects();
+      await load();
+    } catch (err) {
+      setFormErr(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function load() {
     try {
@@ -64,9 +90,21 @@ export default function Portfolyo() {
           <h1>Portföy</h1>
           <p className="sub">Firmanın tüm projeleri — ilerleme, hakediş ve uyarılar tek bakışta</p>
         </div>
-        <button className="btn" onClick={load} disabled={loading}>
-          {loading ? 'Yenileniyor…' : 'Yenile'}
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn" onClick={load} disabled={loading}>
+            {loading ? 'Yenileniyor…' : 'Yenile'}
+          </button>
+          <button
+            className="btn btn-accent"
+            onClick={() => {
+              setForm(EMPTY_PROJ);
+              setFormErr(null);
+              setNewOpen(true);
+            }}
+          >
+            + Yeni Proje
+          </button>
+        </div>
       </div>
 
       <div className="grid-cards">
@@ -111,7 +149,7 @@ export default function Portfolyo() {
                   <td>
                     <div style={{ fontWeight: 600 }}>{p.name}</div>
                     <div className="muted" style={{ fontSize: 12 }}>
-                      {[p.type === 'trafo' ? 'Trafo' : 'ENH', p.capacity, p.employer].filter(Boolean).join(' · ')}
+                      {[TYPE_LABELS[p.type] || 'ENH', p.capacity, p.employer].filter(Boolean).join(' · ')}
                     </div>
                     {p.end_date ? (
                       <div className="muted" style={{ fontSize: 12 }}>Bitiş: {fmtDate(p.end_date)}</div>
@@ -197,6 +235,85 @@ export default function Portfolyo() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {newOpen && (
+        <Modal title="Yeni Proje (Şantiye)" onClose={() => setNewOpen(false)}>
+          <form onSubmit={submitNewProject}>
+            {formErr && <div className="form-error">{formErr}</div>}
+            <div className="field">
+              <label>Proje Adı *</label>
+              <input
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                required
+                autoFocus
+                placeholder="örn: 154 kV Ankara – Polatlı ENH"
+              />
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label>Proje Tipi</label>
+                <select value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}>
+                  <option value="enh">ENH (Enerji Nakil Hattı)</option>
+                  <option value="tm">Trafo Merkezi (TM)</option>
+                  <option value="ges">GES</option>
+                  <option value="res">RES</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Kapasite / Gerilim</label>
+                <input
+                  value={form.capacity}
+                  onChange={(e) => setForm((f) => ({ ...f, capacity: e.target.value }))}
+                  placeholder="örn: 154 kV · 1272 MCM"
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label>İdare / İşveren</label>
+                <input
+                  value={form.employer}
+                  onChange={(e) => setForm((f) => ({ ...f, employer: e.target.value }))}
+                  placeholder="örn: TEİAŞ"
+                />
+              </div>
+              <div className="field">
+                <label>Sözleşme No</label>
+                <input
+                  value={form.contract_no}
+                  onChange={(e) => setForm((f) => ({ ...f, contract_no: e.target.value }))}
+                  placeholder="örn: 2026/154-05"
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label>Başlangıç Tarihi</label>
+                <input
+                  type="date"
+                  value={form.start_date}
+                  onChange={(e) => setForm((f) => ({ ...f, start_date: e.target.value }))}
+                />
+              </div>
+              <div className="field">
+                <label>Bitiş Tarihi</label>
+                <input
+                  type="date"
+                  value={form.end_date}
+                  onChange={(e) => setForm((f) => ({ ...f, end_date: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setNewOpen(false)}>Vazgeç</button>
+              <button type="submit" className="btn btn-accent" disabled={saving}>
+                {saving ? 'Kaydediliyor…' : 'Proje Oluştur'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );
