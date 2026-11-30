@@ -112,7 +112,7 @@ describe('evaluateDecisionScorecard', () => {
 
     expect(card.decision_status).toBe('rejected');
     expect(card.duplicate_of_pole).toBe('D-1');
-    expect(card.flags.some((f) => f.startsWith('DUPLICATE_PHOTO_OTHER_POLE'))).toBe(true);
+    expect(card.flags.some((f) => f.startsWith('Benzer fotoğraf tespit edildi:'))).toBe(true);
   });
 });
 
@@ -154,7 +154,7 @@ describe('reconcileVlmClassification', () => {
     expect(out.escalated).toBe(true);
     expect(out.newStatus).toBe('needs_review');
     expect(out.newScore).toBe(69);
-    expect(out.newScorecard.flags.some((f: string) => f.startsWith('VLM_TOWER_FUNCTION_MISMATCH'))).toBe(true);
+    expect(out.newScorecard.flags.some((f: string) => f.startsWith('Direk fonksiyonu uyuşmuyor:'))).toBe(true);
   });
 
   it('keeps auto_approved when VLM matches expected lattice_steel + tasiyici', () => {
@@ -181,7 +181,7 @@ describe('reconcileVlmClassification', () => {
     expect(out.escalated).toBe(false);
     expect(out.newStatus).toBe('auto_approved');
     expect(out.newScore).toBe(89);
-    expect(out.newScorecard.reasons.some((r: string) => r.startsWith('VLM doğrulandı:'))).toBe(true);
+    expect(out.newScorecard.reasons.some((r: string) => r.startsWith('Görsel analiz doğrulandı:'))).toBe(true);
   });
 
   it('escalates when claimed excavation but VLM sees completed strung tower', () => {
@@ -207,6 +207,6 @@ describe('reconcileVlmClassification', () => {
     });
     expect(out.escalated).toBe(true);
     expect(out.newStatus).toBe('needs_review');
-    expect(out.newScorecard.flags.some((f: string) => f.startsWith('VLM_STAGE_MISMATCH'))).toBe(true);
+    expect(out.newScorecard.flags.some((f: string) => f.startsWith('Aşama çelişkisi:'))).toBe(true);
   });
 });

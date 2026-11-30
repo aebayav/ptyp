@@ -11,6 +11,8 @@ import {
   deserializeFileFromIndexedDb,
   enqueueOfflineSubmission,
   findNearestPole,
+  formatDistanceMeters,
+  formatFlagMessage,
   getCachedProjectRequests,
   getCachedProjectSahaData,
   listOfflineSubmissions,
@@ -921,7 +923,7 @@ export default function Saha() {
                   </span>
                   {' — '}
                   <span style={{ color: nearestMatch.nearestDistanceM <= 55 ? '#16a34a' : '#d97706' }}>
-                    {nearestMatch.nearestDistanceM} m
+                    {formatDistanceMeters(nearestMatch.nearestDistanceM)}
                   </span>
                 </div>
               </div>
@@ -1374,7 +1376,7 @@ export default function Saha() {
                                         fontSize: 12.5,
                                       }}
                                     >
-                                      {it.gps_distance_m} m
+                                      {formatDistanceMeters(it.gps_distance_m)}
                                     </span>
                                   ) : (
                                     <span className="muted" style={{ fontSize: 11.5 }}>Ofis</span>
@@ -1612,7 +1614,7 @@ export default function Saha() {
                     fontWeight: 700,
                   }}
                 >
-                  Mesafe: {nearestMatch.selectedDistanceM} m
+                  Mesafe: {formatDistanceMeters(nearestMatch.selectedDistanceM)}
                 </span>
               ) : (
                 <button
@@ -1744,6 +1746,13 @@ export default function Saha() {
                     Puan: {lastDecisionResult.decision.decision_score} / 100
                   </span>
                 </div>
+                {lastDecisionResult.decision.flags?.length > 0 && (
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12, color: '#b91c1c' }}>
+                    {lastDecisionResult.decision.flags.map((f, i) => (
+                      <li key={i}>{formatFlagMessage(f)}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
 
@@ -1784,7 +1793,7 @@ export default function Saha() {
               </span>
               <span style={{ fontWeight: 700, fontSize: 14 }}>
                 Puan: {inspectPhoto.photo.decision_score} / 100
-                {inspectPhoto.photo.gps_distance_m != null ? ` · ${inspectPhoto.photo.gps_distance_m} m` : ''}
+                {inspectPhoto.photo.gps_distance_m != null ? ` · ${formatDistanceMeters(inspectPhoto.photo.gps_distance_m)}` : ''}
               </span>
             </div>
 
@@ -1792,7 +1801,7 @@ export default function Saha() {
               <div className="form-error" style={{ marginBottom: 10, fontSize: 12 }}>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {inspectPhoto.photo.scorecard.flags.map((f, i) => (
-                    <li key={i}>{f}</li>
+                    <li key={i}>{formatFlagMessage(f)}</li>
                   ))}
                 </ul>
               </div>

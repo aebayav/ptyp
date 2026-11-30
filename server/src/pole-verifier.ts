@@ -292,6 +292,15 @@ export async function analyzePhotoLocal(buffer: Buffer, filename: string, stage:
  *   - Görsel Aşama Uyumu (OpenCV Yapısal/Spektral): 15 puan
  *   - DTL Dijital İkiz & Aşama Kronolojisi: 15 puan
  */
+/** Mesafeyi okunabilir Türkçe biçime çevirir: < 1000 m → "42 m", ≥ 1000 m → "1,45 km". */
+export function formatDistanceMeters(meters: number): string {
+  const m = Math.max(0, Number(meters) || 0);
+  if (m < 1000) return `${Math.round(m)} m`;
+  const km = m / 1000;
+  const formatted = (km >= 10 ? km.toFixed(1) : km.toFixed(2)).replace('.', ',');
+  return `${formatted} km`;
+}
+
 export function evaluateDecisionScorecard(params: {
   targetPole: PoleCoordRow;
   claimedStage: string;
@@ -325,27 +334,27 @@ export function evaluateDecisionScorecard(params: {
     gpsScore = 0;
     hardReject = true;
     flags.push(
-      `WRONG_POLE_LOCATION: Fiziksel konumunuz ${location.nearest_pole_name} direğine (${location.nearest_distance_m} m) yakın, ancak ${targetPole.name} (${location.gps_distance_m} m) seçildi.`
+      `Yanlış direk konumu: Şu an ${location.nearest_pole_name} direğine (${formatDistanceMeters(location.nearest_distance_m ?? 0)}) yakınsınız, ancak ${targetPole.name} (${formatDistanceMeters(location.gps_distance_m ?? 0)}) seçildi.`
     );
   } else if (location.has_gps && location.gps_distance_m != null) {
     const d = location.gps_distance_m;
     if (d <= 45) {
       gpsScore = 30;
-      reasons.push(`Konum doğrulandı: ${targetPole.name} direğine Δ ${d} m mesafede çekildi.`);
+      reasons.push(`Konum doğrulandı: ${targetPole.name} direğine ${formatDistanceMeters(d)} mesafede çekildi.`);
     } else if (d <= 95) {
       gpsScore = 22;
-      reasons.push(`Konum kabul sınırında: ${targetPole.name} direğine Δ ${d} m mesafede.`);
+      reasons.push(`Konum kabul sınırında: ${targetPole.name} direğine ${formatDistanceMeters(d)} mesafede.`);
     } else if (d <= 160) {
       gpsScore = 10;
-      flags.push(`GPS_MODERATE_OFFSET: Direk merkezinden Δ ${d} m uzakta çekilmiş (teknik ofis onayı önerilir).`);
+      flags.push(`Konum biraz uzak: Fotoğraf direk merkezinden ${formatDistanceMeters(d)} uzakta çekilmiş (teknik ofis onayı gerekir).`);
     } else {
       gpsScore = 0;
       hardReject = true;
-      flags.push(`OUT_OF_GEOFENCE: Çekim noktası ${targetPole.name} direğinden Δ ${d} m uzakta (izin verilen eşik ≤ 160 m).`);
+      flags.push(`Konum çok uzak: Fotoğraf ${targetPole.name} direğinden ${formatDistanceMeters(d)} uzakta çekilmiş (en fazla 160 m olmalı).`);
     }
   } else {
     gpsScore = 14;
-    flags.push('NO_GPS_PROOF: Cihaz konum doğrulaması olmadan yüklendi (teknik ofis incelemesine yönlendirildi).');
+    flags.push('Konum bilgisi yok: Fotoğraf cihaz konumu alınmadan yüklendi (teknik ofis incelemesine gönderildi).');
   }
 
   // 2. GÖRSEL PARMAK İZİ (pHash / SHA256) MÜKERRERLİK KALKANI (Max 25 puan)
@@ -360,10 +369,10 @@ export function evaluateDecisionScorecard(params: {
       if (Number(ex.pole_idx) !== Number(targetPole.idx)) {
         phashScore = 0;
         hardReject = true;
-        flags.push(`DUPLICATE_PHOTO_OTHER_POLE: Bu fotoğraf birebir daha önce ${duplicateOfPole} direğinde kullanılmış.`);
+        flags.push(`Mükerrer fotoğraf: Bu fotoğraf daha önce ${duplicateOfPole} direğinde kullanılmış.`);
       } else {
         phashScore = 8;
-        flags.push(`DUPLICATE_PHOTO_SAME_POLE: Aynı fotoğraf bu direğe tekrar yüklendi.`);
+        flags.push(`Tekrar yükleme: Aynı fotoğraf bu direğe daha önce de yüklenmiş.`);
       }
       break;
     }
@@ -377,18 +386,18 @@ export function evaluateDecisionScorecard(params: {
           phashScore = 0;
           hardReject = true;
           flags.push(
-            `DUPLICATE_PHOTO_OTHER_POLE: Görsel parmak izi ${duplicateOfPole} direğindeki fotoğrafla %${sim} oranında aynı.`
+            `Benzer fotoğraf tespit edildi: Bu kare ${duplicateOfPole} direğindeki fotoğrafla %${sim} oranında aynı.`
           );
         } else {
           phashScore = 12;
-          flags.push(`SIMILAR_PHOTO_SAME_POLE: Bu direkteki mevcut bir fotoğrafla %${sim} benzerlik taşıyor.`);
+          flags.push(`Benzer fotoğraf: Bu direkteki mevcut bir fotoğrafla %${sim} benzerlik taşıyor.`);
         }
         break;
       }
     }
   }
   if (phashScore === 25) {
-    reasons.push('Görsel parmak izi (dHash) benzersiz; proje havuzunda mükerrer kayıt yok.');
+    reasons.push('Fotoğraf benzersiz; projede daha önce kullanılmamış.');
   }
 
   // 3. GÖRÜNTÜ KALİTESİ & KONTROL LİSTESİ (Max 15 puan)
@@ -396,17 +405,17 @@ export function evaluateDecisionScorecard(params: {
   if (visual.is_blank_or_uniform) {
     qualityScore = 0;
     hardReject = true;
-    flags.push('BLANK_OR_UNIFORM_IMAGE: Görselde saha detayı tespit edilemedi (boş/tek renk ekran veya kapalı lens).');
+    flags.push('Geçersiz görsel: Fotoğrafta saha detayı seçilemedi (boş ekran veya kapalı kamera).');
   } else {
     if (visual.blur_score < 22) {
       qualityScore -= 7;
-      flags.push(`BLURRY_IMAGE: Fotoğraf netliği düşük (netlik skoru: ${visual.blur_score}/100).`);
+      flags.push(`Bulanık fotoğraf: Görüntü netliği düşük (netlik: ${visual.blur_score}/100).`);
     } else if (visual.blur_score >= 45) {
       reasons.push(`Görüntü netliği uygun (${visual.blur_score}/100).`);
     }
     if (visual.brightness < 22 || visual.brightness > 246) {
       qualityScore = Math.max(0, qualityScore - 5);
-      flags.push('EXPOSURE_ISSUE: Fotoğraf aşırı karanlık veya aşırı parlamış.');
+      flags.push('Işık sorunu: Fotoğraf çok karanlık veya aşırı parlamış.');
     }
   }
   const checklistBonus = Math.min(5, checklistCompleted.length >= 2 ? 5 : checklistCompleted.length * 2);
@@ -424,7 +433,7 @@ export function evaluateDecisionScorecard(params: {
     );
   } else {
     flags.push(
-      `LOW_VISUAL_AFFINITY: Görsel doku "${POLE_STATUSES[claimedStage]?.label || claimedStage}" aşaması için düşük güven verdi (%${Math.round(aff * 100)}).`
+      `Aşama uyumu zayıf: Görüntü "${POLE_STATUSES[claimedStage]?.label || claimedStage}" aşamasıyla düşük uyum gösteriyor (%${Math.round(aff * 100)}).`
     );
   }
 
@@ -432,11 +441,13 @@ export function evaluateDecisionScorecard(params: {
   let dtlScore = 15;
   const prevProg = poleProgress(previousStage);
   const nextProg = poleProgress(claimedStage);
+  let hasStageJump = false;
   // Aşama atlama kontrolü: örn. doğrudan 'none' -> 'stringing'/'completed' geçişi
   if (prevProg === 0 && nextProg >= 70) {
     dtlScore -= 6;
+    hasStageJump = true;
     flags.push(
-      `STAGE_JUMP_WARNING: Direk önceki aşamalar (Kazı/Temel/Montaj) kaydedilmeden doğrudan "${POLE_STATUSES[claimedStage]?.label || claimedStage}" aşamasına geçirildi.`
+      `Aşama atlandı: Önceki aşamalar (Kazı/Temel/Montaj) kaydedilmeden doğrudan "${POLE_STATUSES[claimedStage]?.label || claimedStage}" aşamasına geçildi.`
     );
   } else {
     reasons.push('Aşama ilerleme kronolojisi tutarlı.');
@@ -445,7 +456,7 @@ export function evaluateDecisionScorecard(params: {
   const ttype = String(dtlRow?.tower_type || targetPole.tower_type || targetPole.meta?.tower_type || '').trim();
   const pfunc = String(dtlRow?.function || targetPole.pole_function || targetPole.meta?.function || '').trim();
   if (ttype) {
-    reasons.push(`DTL Dijital İkiz eşleşti: Tip ${ttype}${pfunc ? ` (${pfunc})` : ''}.`);
+    reasons.push(`DTL eşleşti: Tip ${ttype}${pfunc ? ` (${pfunc})` : ''}.`);
   }
 
   const totalScore = Math.max(0, Math.min(100, gpsScore + phashScore + qualityScore + visualScore + dtlScore));
@@ -453,7 +464,7 @@ export function evaluateDecisionScorecard(params: {
   let decisionStatus: 'auto_approved' | 'needs_review' | 'rejected' = 'needs_review';
   if (hardReject || totalScore < 48) {
     decisionStatus = 'rejected';
-  } else if (totalScore >= 76 && location.has_gps && !flags.some((f) => f.startsWith('STAGE_JUMP_WARNING'))) {
+  } else if (totalScore >= 76 && location.has_gps && !hasStageJump) {
     decisionStatus = 'auto_approved';
   } else {
     decisionStatus = 'needs_review';
@@ -852,8 +863,14 @@ export function reconcileVlmClassification(params: {
 } {
   const { vlm, expectedTowerType = '', expectedFunctionRaw = '', poleName = '', claimedStage, currentScore, currentStatus, currentScorecard } = params;
   const sc = { ...(currentScorecard || {}) };
-  const flags: string[] = Array.isArray(sc.flags) ? sc.flags.filter((f: string) => !f.startsWith('VLM_')) : [];
-  const reasons: string[] = Array.isArray(sc.reasons) ? sc.reasons.filter((r: string) => !r.startsWith('VLM ')) : [];
+  const isVlmFlag = (f: string) =>
+    f.startsWith('VLM_') ||
+    f.startsWith('Direk fonksiyonu uyuşmuyor:') ||
+    f.startsWith('Direk yapısı uyuşmuyor:') ||
+    f.startsWith('Aşama çelişkisi:');
+  const isVlmReason = (r: string) => r.startsWith('VLM ') || r.startsWith('Görsel analiz');
+  const flags: string[] = Array.isArray(sc.flags) ? sc.flags.filter((f: string) => !isVlmFlag(f)) : [];
+  const reasons: string[] = Array.isArray(sc.reasons) ? sc.reasons.filter((r: string) => !isVlmReason(r)) : [];
 
   let penalty = 0;
   let escalate = false;
@@ -861,22 +878,23 @@ export function reconcileVlmClassification(params: {
   const expFunc = normalizeExpectedFunction(expectedFunctionRaw, expectedTowerType, poleName);
   const expStruct = normalizeExpectedStructure(expectedTowerType, poleName);
   const confident = vlm.confidence >= 60;
+  const claimedLabel = POLE_STATUSES[claimedStage]?.label || claimedStage;
 
   // 1. Direk fonksiyonu çapraz kontrolü (Taşıyıcı vs Durdurucu/Köşe/Nihayet/Branşman/Portal)
   if (confident && expFunc !== 'unknown' && vlm.pole_function !== 'unknown' && vlm.structure_type !== 'excavation_only') {
     const bothTension = isTensionFamily(expFunc) && isTensionFamily(vlm.pole_function);
     const exactMatch = expFunc === vlm.pole_function;
     if (exactMatch || bothTension) {
-      reasons.push(`VLM doğrulandı: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
+      reasons.push(`Görsel analiz doğrulandı: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
     } else {
       penalty += 20;
       escalate = true;
       flags.push(
-        `VLM_TOWER_FUNCTION_MISMATCH: DTL beklentisi "${FUNC_LABELS[expFunc]}", fotoğrafta "${FUNC_LABELS[vlm.pole_function]}" tespit edildi (%${vlm.confidence}).`
+        `Direk fonksiyonu uyuşmuyor: Projede "${FUNC_LABELS[expFunc]}" bekleniyor, fotoğrafta "${FUNC_LABELS[vlm.pole_function]}" görünüyor (%${vlm.confidence}).`
       );
     }
   } else if (confident && vlm.structure_type !== 'unknown') {
-    reasons.push(`VLM tespit: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
+    reasons.push(`Görsel analiz: ${STRUCT_LABELS[vlm.structure_type]} · ${FUNC_LABELS[vlm.pole_function]} (%${vlm.confidence})`);
   }
 
   // 2. Gövde yapısı çapraz kontrolü (Kafes Çelik vs Beton vs Poligonal vs Portal)
@@ -890,7 +908,7 @@ export function reconcileVlmClassification(params: {
     penalty += 15;
     escalate = true;
     flags.push(
-      `VLM_STRUCTURE_MISMATCH: DTL direk yapısı "${STRUCT_LABELS[expStruct]}", fotoğrafta "${STRUCT_LABELS[vlm.structure_type]}" görünüyor.`
+      `Direk yapısı uyuşmuyor: Projede "${STRUCT_LABELS[expStruct]}" bekleniyor, fotoğrafta "${STRUCT_LABELS[vlm.structure_type]}" görünüyor.`
     );
   }
 
@@ -901,13 +919,13 @@ export function reconcileVlmClassification(params: {
     penalty += 20;
     escalate = true;
     flags.push(
-      `VLM_STAGE_MISMATCH: Beyan edilen aşama "${claimedStage}", ancak fotoğrafta montajı/tel çekimi yapılmış direk tespit edildi.`
+      `Aşama çelişkisi: "${claimedLabel}" seçilmiş, ancak fotoğrafta montajı/tel çekimi yapılmış direk görünüyor.`
     );
   } else if (confident && isLateClaimed && vlm.structure_type === 'excavation_only') {
     penalty += 20;
     escalate = true;
     flags.push(
-      `VLM_STAGE_MISMATCH: Beyan edilen aşama "${claimedStage}", ancak fotoğrafta yalnızca kazı/temel görünüyor.`
+      `Aşama çelişkisi: "${claimedLabel}" seçilmiş, ancak fotoğrafta yalnızca kazı/temel görünüyor.`
     );
   }
 

@@ -155,6 +155,46 @@ function measureCanvasQuality(ctx, width, height) {
   };
 }
 
+/** Mesafeyi okunabilir biçime çevirir: < 1000 m → "42 m", ≥ 1000 m → "1,45 km". */
+export function formatDistanceMeters(meters) {
+  const m = Math.max(0, Number(meters) || 0);
+  if (m < 1000) return `${Math.round(m)} m`;
+  const km = m / 1000;
+  const formatted = (km >= 10 ? km.toFixed(1) : km.toFixed(2)).replace('.', ',');
+  return `${formatted} km`;
+}
+
+const LEGACY_FLAG_PREFIX_MAP = {
+  OUT_OF_GEOFENCE: 'Konum çok uzak',
+  WRONG_POLE_LOCATION: 'Yanlış direk konumu',
+  GPS_MODERATE_OFFSET: 'Konum biraz uzak',
+  NO_GPS_PROOF: 'Konum bilgisi yok',
+  DUPLICATE_PHOTO_OTHER_POLE: 'Mükerrer fotoğraf',
+  DUPLICATE_PHOTO_SAME_POLE: 'Tekrar yükleme',
+  SIMILAR_PHOTO_SAME_POLE: 'Benzer fotoğraf',
+  BLANK_OR_UNIFORM_IMAGE: 'Geçersiz görsel',
+  BLURRY_IMAGE: 'Bulanık fotoğraf',
+  EXPOSURE_ISSUE: 'Işık sorunu',
+  LOW_VISUAL_AFFINITY: 'Aşama uyumu zayıf',
+  STAGE_JUMP_WARNING: 'Aşama atlandı',
+  VLM_TOWER_FUNCTION_MISMATCH: 'Direk fonksiyonu uyuşmuyor',
+  VLM_STRUCTURE_MISMATCH: 'Direk yapısı uyuşmuyor',
+  VLM_STAGE_MISMATCH: 'Aşama çelişkisi',
+};
+
+/** Eski/yeni tüm red/uyarı mesajlarını doğal Türkçe + km biçimine dönüştürür. */
+export function formatFlagMessage(raw) {
+  let text = String(raw || '').trim();
+  const match = text.match(/^([A-Z0-9_]+):\s*(.*)$/);
+  if (match) {
+    const label = LEGACY_FLAG_PREFIX_MAP[match[1]];
+    text = label ? `${label}: ${match[2]}` : match[2];
+  }
+  // Eski kayıtlarda kalan 1000+ metre değerlerini de otomatik km'ye çevir
+  text = text.replace(/Δ?\s*(\d{4,})\s*m\b/g, (_m, num) => formatDistanceMeters(Number(num)));
+  return text;
+}
+
 /**
  * Kamera fotoğrafını cihazda sıkıştırır, EXIF GPS verisini temizler ve
  * AÇIK KOORDİNAT İÇERMEYEN güvenli doğrulama bandı (watermark) basar.
@@ -210,7 +250,7 @@ export async function processFieldPhotoClient(file, meta = {}) {
     });
     const distBadge =
       distanceM != null && Number.isFinite(Number(distanceM))
-        ? `Konum Sapması: Δ ${Math.round(Number(distanceM))}m`
+        ? `Mesafe: ${formatDistanceMeters(distanceM)}`
         : 'Konum: Ofis / Manuel';
 
     ctx.fillStyle = '#ffffff';
