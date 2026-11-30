@@ -22,6 +22,8 @@ import {
   Menu,
   Moon,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   Scale,
   Search,
@@ -58,11 +60,10 @@ import FiyatFarki from './pages/FiyatFarki';
 import Isg from './pages/Isg';
 import Dokumanlar from './pages/Dokumanlar';
 
-const OWNER_DOMAINS = [
+const OWNER_GROUPS = [
   {
     id: 'genel',
     label: 'Genel',
-    icon: LayoutDashboard,
     items: [
       { to: '/', label: 'Genel bakış', icon: LayoutDashboard, end: true },
       { to: '/portfoy', label: 'Portföy', icon: Briefcase },
@@ -71,8 +72,7 @@ const OWNER_DOMAINS = [
   },
   {
     id: 'saha',
-    label: 'Saha',
-    icon: MapPin,
+    label: 'Saha ve ilerleme',
     items: [
       { to: '/saha', label: 'Saha ve direkler', icon: MapPin },
       { to: '/is-takibi', label: 'İş takibi ve güzergah', icon: Activity },
@@ -83,8 +83,7 @@ const OWNER_DOMAINS = [
   },
   {
     id: 'maliyet',
-    label: 'Maliyet',
-    icon: Receipt,
+    label: 'Maliyet ve hakediş',
     items: [
       { to: '/kesif', label: 'Keşif', icon: Calculator },
       { to: '/hakedisler', label: 'Hakediş yönetimi', icon: Receipt },
@@ -95,7 +94,6 @@ const OWNER_DOMAINS = [
   {
     id: 'tedarik',
     label: 'Tedarik',
-    icon: Package,
     items: [
       { to: '/malzemeler', label: 'Malzeme listesi', icon: Package },
       { to: '/depo', label: 'Depo ve stok', icon: Warehouse },
@@ -106,7 +104,6 @@ const OWNER_DOMAINS = [
   {
     id: 'yonetim',
     label: 'Yönetim',
-    icon: FolderOpen,
     items: [
       { to: '/belge-kmz', label: 'Belge → KMZ', icon: Compass },
       { to: '/dokumanlar', label: 'Dokümanlar', icon: FolderOpen },
@@ -115,15 +112,27 @@ const OWNER_DOMAINS = [
   },
 ];
 
-const FIELD_ITEMS = [
-  { to: '/saha', label: 'Saha ve direk takibi', icon: MapPin },
-  { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
-  { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
+const FIELD_GROUPS = [
+  {
+    id: 'saha-op',
+    label: 'Saha operasyon',
+    items: [
+      { to: '/saha', label: 'Saha ve direk takibi', icon: MapPin },
+      { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
+    ],
+  },
 ];
 
-const SUPPLIER_ITEMS = [
-  { to: '/malzemeler', label: 'Açık malzemeler', icon: Package },
-  { to: '/tekliflerim', label: 'Tekliflerim', icon: FileText },
+const SUPPLIER_GROUPS = [
+  {
+    id: 'supplier',
+    label: 'Tedarikçi portalı',
+    items: [
+      { to: '/malzemeler', label: 'Açık malzemeler', icon: Package },
+      { to: '/tekliflerim', label: 'Tekliflerim', icon: FileText },
+    ],
+  },
 ];
 
 export function PtypMark() {
@@ -159,11 +168,6 @@ function getInitials(name) {
   const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   return parts[0].slice(0, 2).toUpperCase();
-}
-
-function matchPath(pathname, item) {
-  if (item.end) return pathname === item.to;
-  return pathname === item.to || pathname.startsWith(item.to + '/');
 }
 
 function CommandPalette({ open, onClose, items }) {
@@ -238,9 +242,9 @@ function CommandPalette({ open, onClose, items }) {
           />
           <kbd className="kbd">Esc</kbd>
         </div>
-        <div className="cmd-list">
+        <div className="cmd-list" role="listbox" aria-label="Sayfa sonuçları">
           {filtered.length === 0 ? (
-            <div className="cmd-empty">Eşleşen sayfa bulunamadı</div>
+            <div className="cmd-empty" role="status">Eşleşen sayfa bulunamadı</div>
           ) : (
             filtered.map((it, idx) => {
               const Icon = it.icon;
@@ -248,12 +252,14 @@ function CommandPalette({ open, onClose, items }) {
                 <button
                   key={it.to}
                   type="button"
+                  role="option"
+                  aria-selected={idx === activeIdx}
                   className={`cmd-item ${idx === activeIdx ? 'active' : ''}`}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => selectItem(it)}
                 >
                   <span className="cmd-item-left">
-                    <Icon size={16} strokeWidth={1.6} />
+                    <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
                     <span>{it.label}</span>
                   </span>
                   <span className="cmd-item-group">{it.group}</span>
@@ -267,13 +273,20 @@ function CommandPalette({ open, onClose, items }) {
   );
 }
 
-function AppNavigation({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
+function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isOwner = user.role === 'owner';
   const isField = user.role === 'field';
   const [theme, toggleTheme] = useTheme();
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('ptyp_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
@@ -283,23 +296,28 @@ function AppNavigation({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const [pwBusy, setPwBusy] = useState(false);
   const userMenuRef = useRef(null);
 
-  const activeDomain = useMemo(() => {
-    if (!isOwner) return null;
-    return (
-      OWNER_DOMAINS.find((d) => d.items.some((it) => matchPath(location.pathname, it))) ||
-      OWNER_DOMAINS[0]
-    );
-  }, [isOwner, location.pathname]);
-
-  const flatItems = useMemo(() => {
-    if (isOwner) {
-      return OWNER_DOMAINS.flatMap((d) => d.items.map((it) => ({ ...it, group: d.label })));
-    }
-    if (isField) {
-      return FIELD_ITEMS.map((it) => ({ ...it, group: 'Saha operasyon' }));
-    }
-    return SUPPLIER_ITEMS.map((it) => ({ ...it, group: 'Tedarikçi portalı' }));
+  const navGroups = useMemo(() => {
+    if (isOwner) return OWNER_GROUPS;
+    if (isField) return FIELD_GROUPS;
+    return SUPPLIER_GROUPS;
   }, [isOwner, isField]);
+
+  const flatItems = useMemo(
+    () => navGroups.flatMap((g) => g.items.map((it) => ({ ...it, group: g.label }))),
+    [navGroups]
+  );
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ptyp_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        /* yok say */
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     setMenuOpen(false);
@@ -311,11 +329,14 @@ function AppNavigation({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setUserMenuOpen(false);
+        setMenuOpen(false);
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setMenuOpen]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -347,274 +368,223 @@ function AppNavigation({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const displayName = user.display_name || user.username;
   const roleLabel = isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : 'Satıcı';
   const homePath = isOwner ? '/' : isField ? '/saha' : '/malzemeler';
+  const homeLabel = isOwner ? 'Genel bakışa dön' : isField ? 'Saha sayfasına dön' : 'Açık malzemelere dön';
 
   return (
     <>
-      <header className="app-header">
-        <div className="app-topbar-inner">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label="Menüyü aç veya kapat"
-            >
-              {menuOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
-            </button>
-            <Link to={homePath} className="topbar-brand">
-              <PtypMark />
-              <span className="topbar-wordmark">PTYP</span>
-            </Link>
-          </div>
+      <a href="#main-content" className="skip-link">
+        İçeriğe geç
+      </a>
 
-          <nav className="topbar-nav" aria-label="Ana navigasyon">
-            {isOwner ? (
-              <div className="domain-switch">
-                {OWNER_DOMAINS.map((domain) => {
-                  const Icon = domain.icon;
-                  const isActive = activeDomain?.id === domain.id;
-                  return (
-                    <button
-                      key={domain.id}
-                      type="button"
-                      className={`domain-btn ${isActive ? 'active' : ''}`}
-                      onClick={() => navigate(domain.items[0].to)}
-                    >
-                      <Icon size={15} strokeWidth={1.75} />
-                      <span>{domain.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="domain-switch">
-                {(isField ? FIELD_ITEMS : SUPPLIER_ITEMS).map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      className={({ isActive }) => `domain-btn ${isActive ? 'active' : ''}`}
-                    >
-                      <Icon size={15} strokeWidth={1.75} />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
+      <header className="mobile-topbar">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="Menüyü aç veya kapat"
+          aria-expanded={menuOpen}
+          aria-controls="app-sidebar"
+        >
+          {menuOpen ? <X size={18} strokeWidth={1.75} aria-hidden="true" /> : <Menu size={18} strokeWidth={1.75} aria-hidden="true" />}
+        </button>
+        <Link to={homePath} className="mobile-topbar-brand" aria-label={`PTYP — ${homeLabel}`}>
+          <PtypMark />
+          <strong>PTYP</strong>
+          <span>{roleLabel}</span>
+        </Link>
+        <div className="mobile-topbar-actions">
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={() => setCmdOpen(true)}
+            aria-label="Hızlı geçiş"
+          >
+            <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
+          >
+            {theme === 'dark' ? <Sun size={16} strokeWidth={1.75} aria-hidden="true" /> : <Moon size={16} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        </div>
+      </header>
+
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+
+      <aside id="app-sidebar" className={`sidebar ${collapsed ? 'collapsed' : ''} ${menuOpen ? 'open' : ''}`} aria-label="Yan menü">
+        <div className="sidebar-head">
+          <Link to={homePath} className="sidebar-brand" title={`PTYP — ${homeLabel}`} aria-label={`PTYP — ${homeLabel}`}>
+            <PtypMark />
+            {!collapsed && (
+              <div className="sidebar-brand-text">
+                <strong>PTYP</strong>
+                <span>ENH ve trafo</span>
               </div>
             )}
-          </nav>
-
-          <div className="topbar-right">
-            <button
-              type="button"
-              className="cmd-trigger"
-              onClick={() => setCmdOpen(true)}
-              title="Hızlı geçiş (Ctrl+K)"
-            >
-              <Search size={15} strokeWidth={1.75} />
-              <span className="cmd-trigger-text">Hızlı geçiş</span>
-              <kbd className="kbd">Ctrl K</kbd>
-            </button>
-
-            <button
-              type="button"
-              className="topbar-icon-btn"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
-              aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-            >
-              {theme === 'dark' ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
-            </button>
-
-            <div className="user-menu-wrap" ref={userMenuRef}>
-              <button
-                type="button"
-                className={`user-trigger ${userMenuOpen ? 'open' : ''}`}
-                onClick={() => setUserMenuOpen((v) => !v)}
-                aria-expanded={userMenuOpen}
-              >
-                <span className="user-avatar">
-                  {getInitials(displayName)}
-                  <span className="user-avatar-dot status-dot ok" />
-                </span>
-                <span className="user-trigger-name">{displayName}</span>
-                <ChevronDown size={14} strokeWidth={1.75} className="user-chevron" />
-              </button>
-
-              {userMenuOpen && (
-                <div className="user-popover" role="menu">
-                  <div className="user-popover-head">
-                    <div className="user-popover-name">{displayName}</div>
-                    <div className="user-popover-role">{roleLabel}</div>
-                  </div>
-                  <div className="user-popover-list">
-                    {installPrompt && (
-                      <button
-                        type="button"
-                        className="user-popover-item"
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          onInstallApp();
-                        }}
-                      >
-                        <Download size={15} strokeWidth={1.75} />
-                        <span>Masaüstüne kur</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="user-popover-item"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        setOldPw('');
-                        setNewPw('');
-                        setPwMsg(null);
-                        setPwOpen(true);
-                      }}
-                    >
-                      <KeyRound size={15} strokeWidth={1.75} />
-                      <span>Şifre değiştir</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="user-popover-item danger"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        logout();
-                        navigate('/login');
-                      }}
-                    >
-                      <LogOut size={15} strokeWidth={1.75} />
-                      <span>Çıkış yap</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          </Link>
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={toggleCollapsed}
+            title={collapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+            aria-label={collapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Menüyü kapat"
+          >
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </div>
 
-        {isOwner && activeDomain && (
-          <div className="app-subnav">
-            <nav className="app-subnav-inner" aria-label={`${activeDomain.label} alt menü`}>
-              {activeDomain.items.map((item) => {
+        <div className="sidebar-search-wrap">
+          <button
+            type="button"
+            className="sidebar-cmd-btn"
+            onClick={() => setCmdOpen(true)}
+            title="Hızlı geçiş (Ctrl+K)"
+          >
+            <Search size={15} strokeWidth={1.75} />
+            {!collapsed && (
+              <>
+                <span className="sidebar-cmd-text">Hızlı geçiş…</span>
+                <kbd className="kbd">Ctrl K</kbd>
+              </>
+            )}
+          </button>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Ana menü">
+          {navGroups.map((group) => (
+            <div key={group.id} className="sidebar-group">
+              {!collapsed && <div className="sidebar-group-label">{group.label}</div>}
+              {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     end={item.end}
-                    className={({ isActive }) => `subnav-link ${isActive ? 'active' : ''}`}
+                    title={collapsed ? item.label : undefined}
+                    className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
                   >
-                    <Icon size={15} strokeWidth={1.75} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
-          </div>
-        )}
-      </header>
-
-      {menuOpen && <div className="drawer-backdrop" onClick={() => setMenuOpen(false)} />}
-
-      <aside className={`mobile-drawer ${menuOpen ? 'open' : ''}`} aria-label="Mobil menü">
-        <div className="drawer-head">
-          <div className="topbar-brand">
-            <PtypMark />
-            <div>
-              <div className="topbar-wordmark">PTYP</div>
-              <div className="drawer-sub">{roleLabel}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setMenuOpen(false)}
-            aria-label="Menüyü kapat"
-          >
-            <X size={18} strokeWidth={1.75} />
-          </button>
-        </div>
-
-        <nav className="drawer-nav">
-          {isOwner ? (
-            OWNER_DOMAINS.map((domain) => (
-              <div key={domain.id} className="drawer-group">
-                <div className="drawer-group-title">{domain.label}</div>
-                {domain.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end}
-                      className={({ isActive }) => `drawer-link ${isActive ? 'active' : ''}`}
-                    >
-                      <Icon size={16} strokeWidth={1.6} />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
-              </div>
-            ))
-          ) : (
-            <div className="drawer-group">
-              <div className="drawer-group-title">{isField ? 'Saha operasyon' : 'Tedarikçi portalı'}</div>
-              {(isField ? FIELD_ITEMS : SUPPLIER_ITEMS).map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) => `drawer-link ${isActive ? 'active' : ''}`}
-                  >
-                    <Icon size={16} strokeWidth={1.6} />
-                    <span>{item.label}</span>
+                    <Icon size={17} strokeWidth={1.7} />
+                    {!collapsed && <span className="sidebar-link-label">{item.label}</span>}
                   </NavLink>
                 );
               })}
             </div>
-          )}
+          ))}
         </nav>
 
-        <div className="drawer-foot">
-          <div className="drawer-user">
-            <span className="user-avatar">{getInitials(displayName)}</span>
-            <div>
-              <div className="drawer-user-name">{displayName}</div>
-              <div className="drawer-user-role">{roleLabel}</div>
+        <div className="sidebar-foot" ref={userMenuRef}>
+          <div className="sidebar-foot-bar">
+            <button
+              type="button"
+              className={`sidebar-user-btn ${userMenuOpen ? 'open' : ''}`}
+              onClick={() => setUserMenuOpen((v) => !v)}
+              title={displayName}
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+            >
+              <span className="user-avatar">
+                {getInitials(displayName)}
+                <span className="user-avatar-dot status-dot ok" />
+              </span>
+              {!collapsed && (
+                <>
+                  <span className="sidebar-user-info">
+                    <span className="sidebar-user-name">{displayName}</span>
+                    <span className="sidebar-user-role">{roleLabel}</span>
+                  </span>
+                  <ChevronDown size={14} strokeWidth={1.75} className="user-chevron" />
+                </>
+              )}
+            </button>
+
+            {!collapsed && (
+              <button
+                type="button"
+                className="sidebar-theme-btn"
+                onClick={toggleTheme}
+                title={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
+                aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+              >
+                {theme === 'dark' ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
+              </button>
+            )}
+          </div>
+
+          {userMenuOpen && (
+            <div className="sidebar-popover" role="menu">
+              <div className="user-popover-head">
+                <div className="user-popover-name">{displayName}</div>
+                <div className="user-popover-role">{roleLabel}</div>
+              </div>
+              <div className="user-popover-list">
+                {collapsed && (
+                  <button
+                    type="button"
+                    className="user-popover-item"
+                    onClick={() => {
+                      toggleTheme();
+                      setUserMenuOpen(false);
+                    }}
+                  >
+                    {theme === 'dark' ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
+                    <span>{theme === 'dark' ? 'Açık tema' : 'Koyu tema'}</span>
+                  </button>
+                )}
+                {installPrompt && (
+                  <button
+                    type="button"
+                    className="user-popover-item"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      onInstallApp();
+                    }}
+                  >
+                    <Download size={15} strokeWidth={1.75} />
+                    <span>Masaüstüne kur</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="user-popover-item"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setOldPw('');
+                    setNewPw('');
+                    setPwMsg(null);
+                    setPwOpen(true);
+                  }}
+                >
+                  <KeyRound size={15} strokeWidth={1.75} />
+                  <span>Şifre değiştir</span>
+                </button>
+                <button
+                  type="button"
+                  className="user-popover-item danger"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    logout();
+                    navigate('/login');
+                  }}
+                >
+                  <LogOut size={15} strokeWidth={1.75} />
+                  <span>Çıkış yap</span>
+                </button>
+              </div>
             </div>
-          </div>
-          <div className="drawer-foot-actions">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setMenuOpen(false);
-                setOldPw('');
-                setNewPw('');
-                setPwMsg(null);
-                setPwOpen(true);
-              }}
-            >
-              <KeyRound size={14} strokeWidth={1.75} />
-              <span>Şifre</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setMenuOpen(false);
-                logout();
-                navigate('/login');
-              }}
-            >
-              <LogOut size={14} strokeWidth={1.75} />
-              <span>Çıkış</span>
-            </button>
-          </div>
+          )}
         </div>
       </aside>
 
@@ -740,25 +710,25 @@ function Shell() {
   return (
     <div className={isLogin || isPublic ? 'layout-login' : 'layout'}>
       {!isLogin && !isPublic && (
-        <AppNavigation
+        <AppSidebar
           menuOpen={menuOpen}
           setMenuOpen={setMenuOpen}
           installPrompt={installPrompt}
           onInstallApp={handleInstallApp}
         />
       )}
-      <main className={isLogin || isPublic ? 'main-login' : 'main'}>
+      <main id="main-content" tabIndex={-1} className={isLogin || isPublic ? 'main-login' : 'main'}>
         {demoMode && !isLogin && !isPublic && (
-          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="status-dot amber" />
+          <div className="notice-banner" role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="status-dot amber" aria-hidden="true" />
             <span>
               <strong>Demo ortamı</strong> — örnek verilerle inceliyorsunuz; burada yapılan işlemler canlı sistemi etkilemez
             </span>
           </div>
         )}
         {!isOnline && !isLogin && !isPublic && (
-          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="status-dot amber" />
+          <div className="notice-banner" role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="status-dot amber" aria-hidden="true" />
             <span>Çevrimdışı mod — önbellekteki veriler gösteriliyor</span>
           </div>
         )}
