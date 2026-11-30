@@ -152,9 +152,11 @@ export default function Users() {
                   </td>
                   <td>{u.supplier_name || <span className="muted">—</span>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    <button className="btn btn-sm" title="Düzenle" onClick={() => openEdit(u)}>Düzenle</button>
-                    <button className="btn btn-sm btn-danger" title="Şifre Sıfırla" onClick={() => { setResetModal(u); setResetPassword(''); setFormError(null); }}>Sil</button>
-                    <button className="btn btn-sm btn-danger" title="Sil" onClick={() => remove(u)}>Sil</button>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <button className="btn btn-sm" title="Düzenle" onClick={() => openEdit(u)}>Düzenle</button>
+                      <button className="btn btn-sm" title="Şifre Sıfırla" onClick={() => { setResetModal(u); setResetPassword(''); setFormError(null); }}>Şifre Sıfırla</button>
+                      <button className="btn btn-sm btn-danger" title="Sil" onClick={() => remove(u)}>Sil</button>
+                    </div>
                   </td>
                 </tr>
               ))}
