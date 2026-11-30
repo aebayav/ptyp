@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { pool } from '../db';
+import { config } from '../config';
 import { requireAuth, requireRole } from '../auth';
 import { parseKmz, parseKmlText, routeLengthKm } from '../kmz-parser';
 import { importPolesForProject } from '../pole-importer';
@@ -12,7 +13,7 @@ const router = Router();
 // Güzergah modülü yalnızca iş sahibine açık
 router.use(requireAuth, requireRole('owner'));
 
-const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+const UPLOADS_DIR = config.uploadsDir;
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const upload = multer({

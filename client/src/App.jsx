@@ -383,6 +383,14 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [demoMode, setDemoMode] = useState(false);
+
+  useEffect(() => {
+    api
+      .get('/api/auth/mode')
+      .then((m) => setDemoMode(Boolean(m?.demo_mode)))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -458,6 +466,14 @@ function Shell() {
         />
       )}
       <main className={isLogin || isPublic ? 'main-login' : 'main'}>
+        {demoMode && !isLogin && !isPublic && (
+          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            <span className="status-dot amber" />
+            <span>
+              <strong>Demo ortamı</strong> — örnek verilerle inceliyorsunuz; burada yapılan işlemler canlı sistemi etkilemez.
+            </span>
+          </div>
+        )}
         {!isOnline && !isLogin && !isPublic && (
           <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="status-dot amber" />

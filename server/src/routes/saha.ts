@@ -8,6 +8,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { pool } from '../db';
+import { config } from '../config';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
 import { POLE_STATUSES, poleNumberFromName, poleProgress } from '../pole-statuses';
 import { toDateOrNull } from '../dates';
@@ -31,7 +32,7 @@ const router = Router();
 // Saha sayfası iş sahibi + saha ekibi rollerine açık
 router.use(requireAuth, requireRole('owner', 'field'));
 
-const PHOTOS_DIR = path.join(__dirname, '..', '..', 'uploads', 'pole-photos');
+const PHOTOS_DIR = path.join(config.uploadsDir, 'pole-photos');
 
 const upload = multer({
   storage: multer.memoryStorage(),

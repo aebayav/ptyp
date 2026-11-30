@@ -6,12 +6,13 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { pool } from '../db';
+import { config } from '../config';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner'));
 
-const UPLOAD_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'docs');
+const UPLOAD_DIR = config.docsUploadDir;
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {

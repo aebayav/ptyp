@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import * as XLSX from 'xlsx';
 import { pool } from '../db';
+import { config } from '../config';
 import { requireAuth, requireRole } from '../auth';
 import { runJob, getJob } from '../parse-jobs';
 import { parseExcelCoordinates, parsePdfText, parseTm3Lines, tm3ToWgs84, convertTm3List, wgs84ToTm3 } from '../coord-parser';
@@ -143,7 +144,7 @@ const router = Router();
 
 router.use(requireAuth, requireRole('owner'));
 
-const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+const UPLOADS_DIR = config.uploadsDir;
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const upload = multer({

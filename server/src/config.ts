@@ -1,8 +1,8 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// .env dosyası server/ klasöründedir (hem src hem dist'ten bir üst seviye = server/)
-dotenv.config({ path: path.join(__dirname, '..', '.env') });
+// .env dosyası server/ klasöründedir (veya PTYP_ENV_FILE ile ayrı ortam dosyası verilebilir)
+dotenv.config({ path: process.env.PTYP_ENV_FILE || path.join(__dirname, '..', '.env') });
 
 // Geliştirme ortamı için bilinen (güvensiz) varsayılanlar — üretimde KULLANILAMAZ
 export const DEV_JWT_SECRET = 'ptyp-dev-gizli-anahtar-degistirin';
@@ -12,6 +12,11 @@ export const isProduction = process.env.NODE_ENV === 'production';
 
 export const config = {
   port: Number(process.env.PORT || 3000),
+  demoMode: process.env.DEMO_MODE === 'true',
+  uploadsDir: process.env.PTYP_UPLOAD_DIR || path.join(__dirname, '..', 'uploads'),
+  docsUploadDir: process.env.PTYP_UPLOAD_DIR
+    ? path.join(process.env.PTYP_UPLOAD_DIR, 'docs')
+    : path.join(__dirname, '..', '..', 'uploads', 'docs'),
   db: {
     host: process.env.PGHOST || 'localhost',
     port: Number(process.env.PGPORT || 5432),

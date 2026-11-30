@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import path from 'path';
 import fs from 'fs';
 import { pool } from '../db';
+import { config } from '../config';
 import { requireAuth, requireRole } from '../auth';
 import { POLE_STATUSES } from '../pole-statuses';
 import {
@@ -11,7 +12,7 @@ import {
   renderHakedisPrintableReportHtml,
 } from '../hakedis-exporter';
 
-const PHOTOS_DIR = path.join(__dirname, '..', '..', 'uploads', 'pole-photos');
+const PHOTOS_DIR = path.join(config.uploadsDir, 'pole-photos');
 
 const router = Router();
 
