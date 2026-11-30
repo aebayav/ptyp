@@ -8,6 +8,7 @@ import {
   STAGE_CHECKLISTS,
   cacheProjectRequests,
   cacheProjectSahaData,
+  deserializeFileFromIndexedDb,
   enqueueOfflineSubmission,
   findNearestPole,
   getCachedProjectRequests,
@@ -148,12 +149,13 @@ export default function Saha() {
   // Şebeke geri geldiğinde bekleyen çevrimdışı kayıtları arka planda otomatik gönder
   useEffect(() => {
     if (!isOnline || offlineQueue.length === 0 || syncingOffline) return;
+    // Mobil ağlarda online olayı geldikten hemen sonra DNS/TLS için kısa bekleme
     const t = setTimeout(() => {
       syncOfflineQueueNow(true);
-    }, 900);
+    }, 1800);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline, offlineQueue.length]);
+  }, [isOnline]);
 
   async function refreshOfflineQueue() {
     if (projectId == null) return;
@@ -504,39 +506,46 @@ export default function Saha() {
     } catch (err) {
       // Şebeke hatası veya çevrimdışı durumdaysa IndexedDB kuyruğuna kaydet
       if (isNetworkOrOfflineError(err)) {
-        const stLabel = data?.statuses?.[captureStage]?.label || captureStage;
-        await enqueueOfflineSubmission({
-          kind: 'photo',
-          projectId,
-          poleIdx: capturePole.idx,
-          poleName: capturePole.name,
-          stage: captureStage,
-          stageLabel: stLabel,
-          note: captureNote,
-          checklist: captureChecklist,
-          captureLat: gpsState.lat,
-          captureLon: gpsState.lon,
-          gpsDistanceM: distM,
-          files: processedPhotos.map((p) => p.file),
-        });
-        await patchCachedPoleStatus(projectId, capturePole.idx, captureStage, stLabel, captureNote);
-        setData((prev) =>
-          prev
-            ? {
-                ...prev,
-                poles: prev.poles.map((p) =>
-                  p.idx === capturePole.idx ? { ...p, status: captureStage, status_label: stLabel, note: captureNote } : p
-                ),
-              }
-            : prev
-        );
-        await refreshOfflineQueue();
-        setCapturePole(null);
-        clearProcessedPhotos();
-        setMsg({
-          type: 'ok',
-          text: `Çevrimdışı: ${capturePole.name} fotoğrafı kuyruğa kaydedildi. İnternet geldiğinde otomatik gönderilecek.`,
-        });
+        try {
+          const stLabel = data?.statuses?.[captureStage]?.label || captureStage;
+          await enqueueOfflineSubmission({
+            kind: 'photo',
+            projectId,
+            poleIdx: capturePole.idx,
+            poleName: capturePole.name,
+            stage: captureStage,
+            stageLabel: stLabel,
+            note: captureNote,
+            checklist: captureChecklist,
+            captureLat: gpsState.lat,
+            captureLon: gpsState.lon,
+            gpsDistanceM: distM,
+            files: processedPhotos.map((p) => p.file),
+          });
+          await patchCachedPoleStatus(projectId, capturePole.idx, captureStage, stLabel, captureNote);
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  poles: prev.poles.map((p) =>
+                    p.idx === capturePole.idx ? { ...p, status: captureStage, status_label: stLabel, note: captureNote } : p
+                  ),
+                }
+              : prev
+          );
+          await refreshOfflineQueue();
+          setCapturePole(null);
+          clearProcessedPhotos();
+          setMsg({
+            type: 'ok',
+            text: `Çevrimdışı: ${capturePole.name} fotoğrafı kuyruğa kaydedildi. İnternet geldiğinde otomatik gönderilecek.`,
+          });
+        } catch (qErr) {
+          setMsg({
+            type: 'err',
+            text: 'Çevrimdışı kuyruğa kaydedilemedi (cihaz depolama izni/alanı kontrol edin): ' + (qErr.message || 'hata'),
+          });
+        }
       } else {
         setMsg({ type: 'err', text: 'Gönderim başarısız: ' + (err.message || 'hata') });
       }
@@ -546,13 +555,18 @@ export default function Saha() {
   }
 
   async function syncOfflineQueueNow(isAuto = false) {
-    if (offlineQueue.length === 0 || syncingOffline) return;
+    if (syncingOffline) return;
+    const freshQueue = await listOfflineSubmissions(projectId);
+    if (freshQueue.length === 0) {
+      setOfflineQueue([]);
+      return;
+    }
     setSyncingOffline(true);
     let okCount = 0;
     let failCount = 0;
     let lastErrText = '';
     try {
-      for (const item of offlineQueue) {
+      for (const item of freshQueue) {
         try {
           const kind = item.kind || 'photo';
           if (kind === 'status') {
@@ -577,8 +591,17 @@ export default function Saha() {
             if (item.gpsDistanceM != null) {
               fd.append('gps_distance_m', String(item.gpsDistanceM));
             }
-            for (const f of item.files || []) {
-              fd.append('photos', f);
+            let attached = 0;
+            const rawFiles = item.files || [];
+            for (let i = 0; i < rawFiles.length; i++) {
+              const fileObj = deserializeFileFromIndexedDb(rawFiles[i], i);
+              if (fileObj) {
+                fd.append('photos', fileObj, fileObj.name || `saha_${i + 1}.jpg`);
+                attached++;
+              }
+            }
+            if (attached === 0) {
+              throw new Error('Fotoğraf verisi cihaz önbelleğinde bulunamadı; lütfen kuyruktan silip yeniden çekin.');
             }
             await api.upload(`/api/saha/${item.projectId}/photos`, fd);
           }

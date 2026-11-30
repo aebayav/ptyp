@@ -369,28 +369,77 @@ export async function getCachedProjectSahaData(projectId) {
   }
 }
 
+async function serializeFilesForIndexedDb(files) {
+  if (!Array.isArray(files) || files.length === 0) return [];
+  const out = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    if (!f) continue;
+    if (f.buffer instanceof ArrayBuffer) {
+      out.push({
+        name: f.name || `saha_${i + 1}.jpg`,
+        type: f.type || 'image/jpeg',
+        buffer: f.buffer,
+      });
+      continue;
+    }
+    if (typeof f.arrayBuffer === 'function') {
+      const buffer = await f.arrayBuffer();
+      out.push({
+        name: f.name || `saha_${i + 1}.jpg`,
+        type: f.type || 'image/jpeg',
+        buffer,
+      });
+    }
+  }
+  return out;
+}
+
+export function deserializeFileFromIndexedDb(raw, idx = 0) {
+  if (!raw) return null;
+  const name = raw.name || `saha_${idx + 1}.jpg`;
+  const type = raw.type && String(raw.type).startsWith('image/') ? raw.type : 'image/jpeg';
+  let blob = null;
+  if (raw.buffer instanceof ArrayBuffer || ArrayBuffer.isView(raw.buffer)) {
+    blob = new Blob([raw.buffer], { type });
+  } else if (raw instanceof Blob) {
+    blob = raw.type && raw.type.startsWith('image/') ? raw : new Blob([raw], { type });
+  }
+  if (!blob) return null;
+  try {
+    return new File([blob], name, { type });
+  } catch {
+    blob.name = name;
+    return blob;
+  }
+}
+
 export async function enqueueOfflineSubmission(entry) {
-  const db = await openOfflineDb();
   const kind = entry.kind || 'photo';
+  // Mobil tarayıcılarda (iOS Safari / Android Chrome) File nesneleri IndexedDB'de
+  // bozulabildiği için transaction açılmadan önce ArrayBuffer olarak serileştir.
+  const safeFiles = Array.isArray(entry.files) ? await serializeFilesForIndexedDb(entry.files) : undefined;
+  const safeEntry = safeFiles !== undefined ? { ...entry, files: safeFiles } : entry;
+  const db = await openOfflineDb();
 
   // Aynı direk için bekleyen fotoğrafsız durum/not güncellemesi varsa üstüne yaz (tekilleştir)
   const id = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_QUEUE, 'readwrite');
     const store = tx.objectStore(STORE_QUEUE);
 
-    if (kind === 'status' && entry.projectId != null && entry.poleIdx != null) {
+    if (kind === 'status' && safeEntry.projectId != null && safeEntry.poleIdx != null) {
       const allReq = store.getAll();
       allReq.onsuccess = () => {
         const list = allReq.result || [];
         const dup = list.find(
           (x) =>
             (x.kind || 'photo') === 'status' &&
-            Number(x.projectId) === Number(entry.projectId) &&
-            Number(x.poleIdx) === Number(entry.poleIdx)
+            Number(x.projectId) === Number(safeEntry.projectId) &&
+            Number(x.poleIdx) === Number(safeEntry.poleIdx)
         );
         const record = {
           ...(dup || {}),
-          ...entry,
+          ...safeEntry,
           kind: 'status',
           attempts: 0,
           lastError: null,
@@ -403,7 +452,7 @@ export async function enqueueOfflineSubmission(entry) {
       allReq.onerror = () => reject(allReq.error);
     } else {
       const req = store.add({
-        ...entry,
+        ...safeEntry,
         kind,
         attempts: 0,
         lastError: null,
