@@ -16,6 +16,11 @@ import {
   UnitPriceRow,
   verifyMasterKey,
 } from '../teias-ledger';
+import {
+  TEIAS_SERIES,
+  TEIAS_SOIL_LABELS,
+  TEIAS_TOWER_CATALOG,
+} from '../teias-catalog';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner', 'field'));
@@ -157,6 +162,16 @@ async function loadProjectSpecMap(projectId: number) {
 
   return { project, poles };
 }
+
+// ---------- RESMİ TEİAŞ DİREK KATALOĞU (5 SERİ: PA1, 2FA1, CPA, 3PA1, 2PA1) ----------
+
+router.get('/teias-catalog', (_req: Request, res: Response) => {
+  res.json({
+    series: TEIAS_SERIES,
+    towers: TEIAS_TOWER_CATALOG,
+    soil_labels: TEIAS_SOIL_LABELS,
+  });
+});
 
 // ---------- MASTER KEY YÖNETİMİ (YALNIZCA ANA KULLANICI / OWNER) ----------
 

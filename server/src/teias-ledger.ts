@@ -5,6 +5,10 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { normalizeExpectedFunction, normalizeExpectedStructure } from './pole-verifier';
+import {
+  calculateTeiasTowerWeightKg,
+  findTeiasTowerByCode,
+} from './teias-catalog';
 
 export const ORDERED_STAGES = [
   'excavation',
@@ -35,8 +39,8 @@ export interface PoleSpec {
   pole_function: string;
   body_ext_m: number;
   leg_ext: string;
-  soil_class: 'toprak' | 'kusku' | 'kaya' | 'bataklik';
-  foundation_type: 'pabuclu' | 'blok_beton' | 'kazikli' | 'ankrajli';
+  soil_class: string;
+  foundation_type: 'pabuclu' | 'blok_beton' | 'kazikli' | 'ankrajli' | 'radye';
   excavation_m3: number;
   concrete_m3: number;
   rebar_kg: number;
@@ -64,10 +68,11 @@ export interface UnitPriceRow {
 }
 
 export const DEFAULT_TEIAS_UNIT_PRICES: UnitPriceRow[] = [
-  { poz_code: 'TEIAS-KAZI-TOP', stage: 'excavation', item_name: 'Direk Temel Kazısı (Toprak Zemin)', unit: 'm³', unit_price: 680, notes: 'TEİAŞ toprak zemin temel kazısı' },
-  { poz_code: 'TEIAS-KAZI-KUS', stage: 'excavation', item_name: 'Direk Temel Kazısı (Küskü / Yarı Kaya)', unit: 'm³', unit_price: 940, notes: 'TEİAŞ küskü/yarı kaya temel kazısı' },
-  { poz_code: 'TEIAS-KAZI-KAY', stage: 'excavation', item_name: 'Direk Temel Kazısı (Kaya Zemin — Kırıcılı)', unit: 'm³', unit_price: 1480, notes: 'Hidrolik kırıcı dahil kaya kazısı' },
-  { poz_code: 'TEIAS-KAZI-BAT', stage: 'excavation', item_name: 'Direk Temel Kazısı (Su / Bataklık İksalı)', unit: 'm³', unit_price: 1850, notes: 'Su tahliyesi ve iksa dahil' },
+  { poz_code: 'TEIAS-KAZI-TOP', stage: 'excavation', item_name: 'Direk Temel Kazısı (Normal Zemin / Toprak)', unit: 'm³', unit_price: 680, notes: 'TEİAŞ Normal Zemin temel kazısı' },
+  { poz_code: 'TEIAS-KAZI-KUS', stage: 'excavation', item_name: 'Direk Temel Kazısı (İyi Zemin / Küskü)', unit: 'm³', unit_price: 940, notes: 'TEİAŞ İyi Zemin / yarı kaya temel kazısı' },
+  { poz_code: 'TEIAS-KAZI-KAY', stage: 'excavation', item_name: 'Direk Temel Kazısı (Kaya Zemin — Kırıcılı)', unit: 'm³', unit_price: 1480, notes: 'TEİAŞ Kaya Zemin kırıcılı temel kazısı' },
+  { poz_code: 'TEIAS-KAZI-BAT', stage: 'excavation', item_name: 'Direk Temel Kazısı (Zayıf Zemin / İksalı)', unit: 'm³', unit_price: 1850, notes: 'TEİAŞ Zayıf Zemin iksalı/su tahliyeli kazı' },
+  { poz_code: 'TEIAS-TEMEL-MIKRO', stage: 'foundation', item_name: 'Mikro Kazık Temel Sondaj, Enjeksiyon ve Donatı', unit: 'direk', unit_price: 295000, notes: 'TEİAŞ Mikro Kazık temel uygulaması (4 ayak)' },
   { poz_code: 'TEIAS-TEMEL-BET', stage: 'foundation', item_name: 'C25/30 Sülfata Dayanıklı Temel Betonu (Kalıp Dahil)', unit: 'm³', unit_price: 5400, notes: 'Mikser + vibrasyon + kür' },
   { poz_code: 'TEIAS-TEMEL-DEM', stage: 'foundation', item_name: 'S420 Nervürlü Temel Demiri ve Ankraj Montajı', unit: 'ton', unit_price: 36500, notes: 'Kesim, büküm ve bağlama dahil' },
   { poz_code: 'TEIAS-DIREK-154', stage: 'erection', item_name: '154 kV Galvanizli Kafes Çelik Direk Temini ve Montajı', unit: 'ton', unit_price: 84500, notes: 'Sıcak daldırma galvaniz + cıvata torklu montaj' },
@@ -85,29 +90,42 @@ function isTensionFunction(fn: string): boolean {
   return fn === 'durdurucu' || fn === 'kose_durdurucu' || fn === 'nihayet';
 }
 
-/** DTL ve direk kaydından akıllı TEİAŞ tertibat varsayılanları üretir. */
+/** DTL ve direk kaydından resmi TEİAŞ kataloğuna göre tertibat varsayılanları üretir. */
 export function buildDefaultPoleSpec(
   pole: { idx: number; name: string; meta?: any; tower_type?: string },
   dtlRow?: any | null,
   projectCapacity = ''
 ): PoleSpec {
-  const towerType = String(dtlRow?.tower_type || pole.tower_type || pole.meta?.tower_type || 'PA+3').trim();
+  const towerType = String(dtlRow?.tower_type || pole.tower_type || pole.meta?.tower_type || 'PA1+3').trim();
   const rawFunc = String(dtlRow?.function || pole.meta?.pole_function || pole.meta?.function || '').trim();
-  const fn = normalizeExpectedFunction(rawFunc, towerType, pole.name);
-  const struct = normalizeExpectedStructure(towerType, pole.name);
-  const is380 = /380/.test(projectCapacity) || /^3[A-Z]/i.test(towerType);
-  const isDoubleCircuit = /çift|cift|2f|2a|2b|2c/i.test(`${projectCapacity} ${towerType}`);
+  const catRow = findTeiasTowerByCode(towerType);
+
+  const fn = catRow
+    ? catRow.usage.pole_function
+    : normalizeExpectedFunction(rawFunc, towerType, pole.name);
+  const struct = catRow ? 'lattice_steel' : normalizeExpectedStructure(towerType, pole.name);
+  const is380 = catRow ? /380|400/.test(catRow.voltage_kv) : /380|400/.test(projectCapacity) || /^3[A-Z]/i.test(towerType);
+  const isDoubleCircuit = catRow
+    ? catRow.circuit_type === 'cift_devre'
+    : /çift|cift|2f|2a|2b|2c|cp/i.test(`${projectCapacity} ${towerType}`);
   const isTension = isTensionFunction(fn);
 
-  const extMatch = towerType.match(/\+(\d+(?:\.\d+)?)/);
+  const extMatch = towerType.match(/([+-]\d+(?:\.\d+)?)/);
   const bodyExt = Number(dtlRow?.body_ext_m ?? pole.meta?.body_ext_m ?? (extMatch ? extMatch[1] : 0)) || 0;
   const spanM = Number(dtlRow?.span_m ?? pole.meta?.span_m ?? 320) || 320;
+  const soilClass = catRow?.series === 'CPA' ? 'radye' : 'normal_zemin';
 
   const dtlWeight = Number(dtlRow?.total_weight_kg ?? dtlRow?.weight_kg ?? pole.meta?.weight_kg ?? 0) || 0;
+  const officialCalc = calculateTeiasTowerWeightKg({
+    towerType,
+    bodyExtM: bodyExt,
+    legExt: 'A:0 / B:0 / C:0 / D:0',
+    soilClass,
+  });
   const baseSteel = is380
     ? isTension ? 21500 : 14800
     : isTension ? 14200 : 9800;
-  const steelKg = dtlWeight > 100 ? dtlWeight : Math.round(baseSteel + bodyExt * 420);
+  const steelKg = dtlWeight > 100 ? dtlWeight : officialCalc ? officialCalc.total_kg : Math.round(baseSteel + bodyExt * 420);
 
   const dtlConcrete = Number(dtlRow?.concrete_m3 ?? pole.meta?.concrete_m3 ?? 0) || 0;
   const concreteM3 = dtlConcrete > 0 ? dtlConcrete : isTension ? (is380 ? 58 : 42) : (is380 ? 36 : 26);
@@ -119,15 +137,15 @@ export function buildDefaultPoleSpec(
 
   return {
     pole_idx: pole.idx,
-    voltage_kv: is380 ? '380 kV' : '154 kV',
+    voltage_kv: catRow ? catRow.voltage_kv : is380 ? '380 kV' : '154 kV',
     circuit_type: isDoubleCircuit ? 'cift_devre' : 'tek_devre',
     structure_type: struct === 'unknown' ? 'lattice_steel' : struct,
-    tower_type: towerType,
+    tower_type: catRow ? catRow.code : towerType,
     pole_function: fn === 'unknown' ? 'tasiyici' : fn,
-    body_ext_m: bodyExt,
+    body_ext_m: officialCalc ? officialCalc.matched_body_ext : bodyExt,
     leg_ext: 'A:0 / B:0 / C:0 / D:0',
-    soil_class: 'toprak',
-    foundation_type: isTension ? 'blok_beton' : 'pabuclu',
+    soil_class: soilClass,
+    foundation_type: catRow?.series === 'CPA' ? 'radye' : isTension ? 'blok_beton' : 'pabuclu',
     excavation_m3: excavationM3,
     concrete_m3: concreteM3,
     rebar_kg: rebarKg,
@@ -136,15 +154,15 @@ export function buildDefaultPoleSpec(
     insulator_arrangement: isTension ? 'cift_gergi' : 'tek_aski',
     insulator_count: insulatorCount,
     hardware_set: isTension
-      ? `${is380 ? '380 kV' : '154 kV'} Çift Gergi + Damper + Ark Boynuzu`
-      : `${is380 ? '380 kV' : '154 kV'} Askı Takımı + Damper`,
+      ? `${is380 ? '400 kV' : '154 kV'} Çift Gergi + Damper + Ark Boynuzu`
+      : `${is380 ? '400 kV' : '154 kV'} Askı Takımı + Damper`,
     has_jumper: isTension,
-    conductor_type: is380 ? '954 MCM Cardinal (3x Demet)' : '1272 MCM Pheasant',
-    bundle_count: is380 ? 3 : 1,
+    conductor_type: catRow ? catRow.conductor_type : is380 ? '3B 1272 MCM Pheasant (3x Demet)' : '1272 MCM Pheasant',
+    bundle_count: catRow ? catRow.bundle_count : is380 ? 3 : 1,
     opgw_type: '24 Core OPGW',
     span_m: spanM,
     grounding_type: 'kazikli',
-    accessories: 'Numara Levhası, Tehlike Levhası, Tırmanma Engelleyici',
+    accessories: 'Numara Levhası, Tehlike Levhası, Kuşkonmaz, Tırmanma Engelleyici',
   };
 }
 
@@ -302,16 +320,20 @@ export function computeTeiasStageEntries(
   };
 
   if (stage === 'excavation') {
+    const sc = String(spec.soil_class || 'normal_zemin').toLowerCase();
     const soilPoz =
-      spec.soil_class === 'kaya'
+      sc === 'kaya' || sc === 'kaya_zemin'
         ? 'TEIAS-KAZI-KAY'
-        : spec.soil_class === 'kusku'
+        : sc === 'kusku' || sc === 'iyi_zemin'
           ? 'TEIAS-KAZI-KUS'
-          : spec.soil_class === 'bataklik'
+          : sc === 'bataklik' || sc === 'zayif_zemin'
             ? 'TEIAS-KAZI-BAT'
             : 'TEIAS-KAZI-TOP';
     push(line(soilPoz, Number(spec.excavation_m3 || 0)));
   } else if (stage === 'foundation') {
+    if (String(spec.soil_class || '').toLowerCase() === 'mikro_kazik' || spec.foundation_type === 'kazikli') {
+      push(line('TEIAS-TEMEL-MIKRO', 1));
+    }
     push(line('TEIAS-TEMEL-BET', Number(spec.concrete_m3 || 0)));
     push(line('TEIAS-TEMEL-DEM', Number(spec.rebar_kg || 0) / 1000));
   } else if (stage === 'erection') {

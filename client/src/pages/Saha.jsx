@@ -125,6 +125,84 @@ export default function Saha() {
   const [advancingIdx, setAdvancingIdx] = useState(null);
   const [specModal, setSpecModal] = useState(null); // { pole, spec }
   const [specSaving, setSpecSaving] = useState(false);
+  const [teiasCatalog, setTeiasCatalog] = useState({ series: [], towers: [], soil_labels: {} });
+
+  useEffect(() => {
+    api
+      .get('/api/ledger/teias-catalog')
+      .then((c) => {
+        if (c && Array.isArray(c.towers)) setTeiasCatalog(c);
+      })
+      .catch(() => {});
+  }, []);
+
+  function calcTeiasWeightClient(spec) {
+    const clean = String(spec?.tower_type || '').toUpperCase().replace(/[+-]\d+.*$/, '').trim();
+    const row = (teiasCatalog.towers || []).find((t) => t.code.toUpperCase() === clean);
+    if (!row) return null;
+    const exts = Object.keys(row.body_weights_kg).map(Number).sort((a, b) => a - b);
+    const targetExt = Number(spec.body_ext_m || 0);
+    let bestExt = exts[0];
+    for (const e of exts) {
+      if (Math.abs(e - targetExt) < Math.abs(bestExt - targetExt)) bestExt = e;
+    }
+    const bodyKg = row.body_weights_kg[bestExt] || 0;
+    const legTable =
+      bestExt >= 21 && row.leg_weights_kg.extra
+        ? row.leg_weights_kg.extra
+        : bestExt >= 12 && row.leg_weights_kg.tall
+          ? row.leg_weights_kg.tall
+          : row.leg_weights_kg.standard;
+    const nums = (String(spec.leg_ext || '').match(/\d+/g) || []).map((n) => Math.max(0, Math.min(9, Number(n))));
+    while (nums.length < 4) nums.push(0);
+    const legsKg = nums.slice(0, 4).reduce((s, l) => s + (l > 0 ? legTable[l] || 0 : 0), 0);
+    const soilKey = spec.soil_class || 'normal_zemin';
+    const stubOne =
+      row.stub_weights_kg[soilKey] ??
+      row.stub_weights_kg.normal_zemin ??
+      row.stub_weights_kg.radye ??
+      row.stub_weights_kg.iyi_zemin ??
+      0;
+    const stubsKg = stubOne * 4;
+    return {
+      row,
+      exts,
+      matchedExt: bestExt,
+      bodyKg,
+      legsKg,
+      stubsKg,
+      totalKg: bodyKg + legsKg + stubsKg,
+      weakWarn: soilKey === 'zayif_zemin' && row.weak_soil_allowed === false,
+    };
+  }
+
+  function applyTeiasTowerSelection(towerCode) {
+    const row = (teiasCatalog.towers || []).find((t) => t.code === towerCode);
+    if (!row) return;
+    setSpecModal((m) => {
+      if (!m) return m;
+      const next = {
+        ...m.spec,
+        tower_type: row.code,
+        voltage_kv: row.voltage_kv,
+        circuit_type: row.circuit_type,
+        structure_type: 'lattice_steel',
+        pole_function: row.usage.pole_function,
+        conductor_type: row.conductor_type,
+        bundle_count: row.bundle_count,
+        soil_class: row.series === 'CPA' ? 'radye' : m.spec.soil_class || 'normal_zemin',
+        insulator_arrangement:
+          row.usage.pole_function === 'tasiyici' ? 'tek_aski' : 'cift_gergi',
+        has_jumper: row.usage.pole_function !== 'tasiyici',
+      };
+      const calc = calcTeiasWeightClient(next);
+      if (calc) {
+        next.body_ext_m = calc.matchedExt;
+        next.steel_kg = calc.totalKg;
+      }
+      return { ...m, spec: next };
+    });
+  }
   const [overrideModal, setOverrideModal] = useState(null); // { pole, lastLock }
   const [overrideKey, setOverrideKey] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
@@ -2222,12 +2300,88 @@ export default function Saha() {
       )}
 
       {/* MODAL 4: DETAYLI TEİAŞ DİREK TERTİBATI */}
-      {specModal && (
+      {specModal && (() => {
+        const teiasCalc = calcTeiasWeightClient(specModal.spec);
+        return (
         <Modal
           title={`TEİAŞ Direk Tertibatı — ${specModal.pole.name}`}
           onClose={() => setSpecModal(null)}
         >
           <form onSubmit={submitPoleSpec}>
+            {teiasCatalog.towers.length > 0 && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--soft-bg)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div className="field" style={{ marginBottom: teiasCalc ? 8 : 0 }}>
+                  <label>Resmi TEİAŞ Direk Kataloğu (PA1 · 2FA1 · CPA · 3PA1 · 2PA1)</label>
+                  <select
+                    disabled={!isOwner}
+                    value={teiasCalc?.row?.code || ''}
+                    onChange={(e) => applyTeiasTowerSelection(e.target.value)}
+                  >
+                    <option value="">Katalogdan resmi TEİAŞ direk tipi seçin…</option>
+                    {teiasCatalog.series.map((ser) => (
+                      <optgroup key={ser.id} label={`${ser.name} (Onay: ${ser.approved_date})`}>
+                        {teiasCatalog.towers
+                          .filter((t) => t.series === ser.id)
+                          .map((t) => (
+                            <option key={t.code} value={t.code}>
+                              {t.label}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+
+                {teiasCalc && (
+                  <div style={{ fontSize: 12, display: 'grid', gap: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                      <span>
+                        <strong>{teiasCalc.row.usage.role_tr}</strong> · Maks. Açı: <b>{teiasCalc.row.usage.max_angle_grad} Grad</b> · Ruling: {teiasCalc.row.usage.ruling_span_m} m
+                      </span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                        Onaylı Ağırlık: {teiasCalc.totalKg.toLocaleString('tr-TR')} kg
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      Gövde ({teiasCalc.matchedExt >= 0 ? `+${teiasCalc.matchedExt}` : teiasCalc.matchedExt}m):{' '}
+                      {teiasCalc.bodyKg.toLocaleString('tr-TR')} kg + 4 Ayak: {teiasCalc.legsKg.toLocaleString('tr-TR')} kg + 4×Stub:{' '}
+                      {teiasCalc.stubsKg.toLocaleString('tr-TR')} kg · Ağırlık Menzili (Buz II/III/IV):{' '}
+                      {teiasCalc.row.usage.weight_span_m.II}/{teiasCalc.row.usage.weight_span_m.III}/{teiasCalc.row.usage.weight_span_m.IV} m
+                    </div>
+                    {teiasCalc.weakWarn && (
+                      <div style={{ color: '#dc2626', fontWeight: 600, fontSize: 11.5 }}>
+                        Uyarı: {teiasCalc.row.code} direğinde TEİAŞ standardına göre zayıf zemin temeli uygulanmaz.
+                      </div>
+                    )}
+                    {isOwner && Number(specModal.spec.steel_kg) !== teiasCalc.totalKg && (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() =>
+                            setSpecModal((m) => ({
+                              ...m,
+                              spec: { ...m.spec, steel_kg: teiasCalc.totalKg, body_ext_m: teiasCalc.matchedExt },
+                            }))
+                          }
+                        >
+                          Onaylı Ağırlığı Uygula ({teiasCalc.totalKg.toLocaleString('tr-TR')} kg)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="form-row">
               <div className="field">
                 <label>Gerilim</label>
@@ -2317,16 +2471,26 @@ export default function Saha() {
 
             <div className="form-row">
               <div className="field">
-                <label>Zemin Sınıfı (Kazı Pozu)</label>
+                <label>TEİAŞ Zemin / Temel Sınıfı</label>
                 <select
                   disabled={!isOwner}
                   value={specModal.spec.soil_class}
-                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, soil_class: e.target.value } }))}
+                  onChange={(e) => {
+                    const soil = e.target.value;
+                    setSpecModal((m) => {
+                      const next = { ...m.spec, soil_class: soil };
+                      const c = calcTeiasWeightClient(next);
+                      if (c) next.steel_kg = c.totalKg;
+                      return { ...m, spec: next };
+                    });
+                  }}
                 >
-                  <option value="toprak">Toprak</option>
-                  <option value="kusku">Küskü / Yarı Kaya</option>
-                  <option value="kaya">Kaya (Kırıcılı)</option>
-                  <option value="bataklik">Su / Bataklık (İksalı)</option>
+                  <option value="iyi_zemin">İyi Zemin</option>
+                  <option value="normal_zemin">Normal Zemin</option>
+                  <option value="zayif_zemin">Zayıf Zemin</option>
+                  <option value="kaya_zemin">Kaya Zemin (Kırıcılı)</option>
+                  <option value="mikro_kazik">Mikro Kazık Temeli</option>
+                  <option value="radye">Radye Temel (CPA Serisi)</option>
                 </select>
               </div>
               <div className="field">
@@ -2336,9 +2500,10 @@ export default function Saha() {
                   value={specModal.spec.foundation_type}
                   onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, foundation_type: e.target.value } }))}
                 >
-                  <option value="pabuclu">Pabuçlu / Izgara</option>
+                  <option value="pabuclu">Pabuçlu / V-Blok</option>
                   <option value="blok_beton">Blok Beton</option>
-                  <option value="kazikli">Kazıklı / Fore Kazık</option>
+                  <option value="radye">Radye Temel</option>
+                  <option value="kazikli">Mikro Kazık / Fore Kazık</option>
                   <option value="ankrajli">Kaya Ankrajlı</option>
                 </select>
               </div>
@@ -2474,7 +2639,8 @@ export default function Saha() {
             </div>
           </form>
         </Modal>
-      )}
+        );
+      })()}
 
       {/* MODAL 5: ANA KULLANICI MASTER KEY FAIL-SAFE GERİ ALMA */}
       {overrideModal && (

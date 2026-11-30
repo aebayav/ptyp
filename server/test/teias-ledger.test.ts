@@ -8,6 +8,11 @@ import {
   evaluatePoleNextStage,
   verifyMasterKey,
 } from '../src/teias-ledger';
+import {
+  calculateTeiasTowerWeightKg,
+  TEIAS_SERIES,
+  TEIAS_TOWER_CATALOG,
+} from '../src/teias-catalog';
 
 describe('evaluatePoleNextStage (kilitli aşama & kanton bağımlılığı)', () => {
   const poles = [
@@ -101,5 +106,41 @@ describe('verifyMasterKey & buildLedgerEntryHash', () => {
       locked_by: 1,
     });
     expect(h1).toHaveLength(24);
+  });
+});
+
+describe('TEİAŞ resmi 5 seri direk kataloğu & ağırlık hesabı', () => {
+  it('contains all 5 official series and 25 tower types from teias.gov.tr', () => {
+    expect(TEIAS_SERIES.map((s) => s.id)).toEqual(['PA1', '2FA1', 'CPA', '3PA1', '2PA1']);
+    expect(TEIAS_TOWER_CATALOG.length).toBe(25);
+  });
+
+  it('calculates exact official TEİAŞ weight for PE1 +6 with legs A:2 B:3 C:2 D:4 and Normal Zemin', () => {
+    // PA1 Serisi Onaylı Ağırlıklar PDF: PE1 +6 gövde = 10849 kg
+    // Ayaklar (standard): 2m=228, 3m=278, 2m=228, 4m=401 -> toplam ayak = 1135 kg
+    // Stub (Normal Zemin): 188 * 4 = 752 kg -> Toplam = 12736 kg
+    const w = calculateTeiasTowerWeightKg({
+      towerType: 'PE1+6',
+      bodyExtM: 6,
+      legExt: 'A:2 / B:3 / C:2 / D:4',
+      soilClass: 'normal_zemin',
+    });
+    expect(w).not.toBeNull();
+    expect(w!.body_kg).toBe(10849);
+    expect(w!.legs_kg).toBe(1135);
+    expect(w!.stubs_kg).toBe(752);
+    expect(w!.total_kg).toBe(12736);
+  });
+
+  it('flags weak soil warning for 2PD1/2PE1/2PF1 per TEİAŞ 2PA1 approved note', () => {
+    const w = calculateTeiasTowerWeightKg({
+      towerType: '2PE1',
+      bodyExtM: 12,
+      legExt: 'A:0 / B:0 / C:0 / D:0',
+      soilClass: 'zayif_zemin',
+    });
+    expect(w).not.toBeNull();
+    expect(w!.body_kg).toBe(89621);
+    expect(w!.weak_soil_warning).toContain('zayıf zemin');
   });
 });
