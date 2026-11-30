@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Briefcase,
   Building2,
   Calculator,
+  ChevronDown,
   ClipboardList,
   Compass,
   Download,
@@ -23,6 +24,7 @@ import {
   Package,
   Receipt,
   Scale,
+  Search,
   Sun,
   TrendingUp,
   Users as UsersIcon,
@@ -56,6 +58,74 @@ import FiyatFarki from './pages/FiyatFarki';
 import Isg from './pages/Isg';
 import Dokumanlar from './pages/Dokumanlar';
 
+const OWNER_DOMAINS = [
+  {
+    id: 'genel',
+    label: 'Genel',
+    icon: LayoutDashboard,
+    items: [
+      { to: '/', label: 'Genel bakış', icon: LayoutDashboard, end: true },
+      { to: '/portfoy', label: 'Portföy', icon: Briefcase },
+      { to: '/projeler', label: 'Projeler', icon: FolderPlus },
+    ],
+  },
+  {
+    id: 'saha',
+    label: 'Saha',
+    icon: MapPin,
+    items: [
+      { to: '/saha', label: 'Saha ve direkler', icon: MapPin },
+      { to: '/is-takibi', label: 'İş takibi ve güzergah', icon: Activity },
+      { to: '/planlama', label: 'Plan ve gerçekleşme', icon: TrendingUp },
+      { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/isg', label: 'İSG', icon: HardHat },
+    ],
+  },
+  {
+    id: 'maliyet',
+    label: 'Maliyet',
+    icon: Receipt,
+    items: [
+      { to: '/kesif', label: 'Keşif', icon: Calculator },
+      { to: '/hakedisler', label: 'Hakediş yönetimi', icon: Receipt },
+      { to: '/fiyat-farki', label: 'Fiyat farkı', icon: Scale },
+      { to: '/kamulastirma', label: 'Kamulaştırma', icon: Map },
+    ],
+  },
+  {
+    id: 'tedarik',
+    label: 'Tedarik',
+    icon: Package,
+    items: [
+      { to: '/malzemeler', label: 'Malzeme listesi', icon: Package },
+      { to: '/depo', label: 'Depo ve stok', icon: Warehouse },
+      { to: '/saticilar', label: 'Satıcılar', icon: Building2 },
+      { to: '/teklifler', label: 'Teklif karşılaştırma', icon: FileSpreadsheet },
+    ],
+  },
+  {
+    id: 'yonetim',
+    label: 'Yönetim',
+    icon: FolderOpen,
+    items: [
+      { to: '/belge-kmz', label: 'Belge → KMZ', icon: Compass },
+      { to: '/dokumanlar', label: 'Dokümanlar', icon: FolderOpen },
+      { to: '/kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
+    ],
+  },
+];
+
+const FIELD_ITEMS = [
+  { to: '/saha', label: 'Saha ve direk takibi', icon: MapPin },
+  { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+  { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
+];
+
+const SUPPLIER_ITEMS = [
+  { to: '/malzemeler', label: 'Açık malzemeler', icon: Package },
+  { to: '/tekliflerim', label: 'Tekliflerim', icon: FileText },
+];
+
 export function PtypMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
@@ -85,22 +155,178 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-function Sidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
+function getInitials(name) {
+  const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return parts[0].slice(0, 2).toUpperCase();
+}
+
+function matchPath(pathname, item) {
+  if (item.end) return pathname === item.to;
+  return pathname === item.to || pathname.startsWith(item.to + '/');
+}
+
+function CommandPalette({ open, onClose, items }) {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return items;
+    return items.filter(
+      (it) =>
+        it.label.toLocaleLowerCase('tr-TR').includes(q) ||
+        it.group.toLocaleLowerCase('tr-TR').includes(q)
+    );
+  }, [items, query]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIdx(0);
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query]);
+
+  if (!open) return null;
+
+  function selectItem(it) {
+    if (!it) return;
+    navigate(it.to);
+    onClose();
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIdx((i) => (filtered.length ? (i + 1) % filtered.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIdx((i) => (filtered.length ? (i - 1 + filtered.length) % filtered.length : 0));
+    } else if (e.key === 'Enter' && filtered[activeIdx]) {
+      e.preventDefault();
+      selectItem(filtered[activeIdx]);
+    }
+  }
+
+  return (
+    <div
+      className="modal-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="cmd-modal" role="dialog" aria-modal="true" aria-label="Hızlı geçiş">
+        <div className="cmd-input-row">
+          <Search size={16} strokeWidth={1.75} className="cmd-search-ico" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Sayfa veya modül ara…"
+            aria-label="Sayfa veya modül ara"
+          />
+          <kbd className="kbd">Esc</kbd>
+        </div>
+        <div className="cmd-list">
+          {filtered.length === 0 ? (
+            <div className="cmd-empty">Eşleşen sayfa bulunamadı</div>
+          ) : (
+            filtered.map((it, idx) => {
+              const Icon = it.icon;
+              return (
+                <button
+                  key={it.to}
+                  type="button"
+                  className={`cmd-item ${idx === activeIdx ? 'active' : ''}`}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => selectItem(it)}
+                >
+                  <span className="cmd-item-left">
+                    <Icon size={16} strokeWidth={1.6} />
+                    <span>{it.label}</span>
+                  </span>
+                  <span className="cmd-item-group">{it.group}</span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppNavigation({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isOwner = user.role === 'owner';
   const isField = user.role === 'field';
   const [theme, toggleTheme] = useTheme();
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwMsg, setPwMsg] = useState(null);
   const [pwBusy, setPwBusy] = useState(false);
+  const userMenuRef = useRef(null);
+
+  const activeDomain = useMemo(() => {
+    if (!isOwner) return null;
+    return (
+      OWNER_DOMAINS.find((d) => d.items.some((it) => matchPath(location.pathname, it))) ||
+      OWNER_DOMAINS[0]
+    );
+  }, [isOwner, location.pathname]);
+
+  const flatItems = useMemo(() => {
+    if (isOwner) {
+      return OWNER_DOMAINS.flatMap((d) => d.items.map((it) => ({ ...it, group: d.label })));
+    }
+    if (isField) {
+      return FIELD_ITEMS.map((it) => ({ ...it, group: 'Saha operasyon' }));
+    }
+    return SUPPLIER_ITEMS.map((it) => ({ ...it, group: 'Tedarikçi portalı' }));
+  }, [isOwner, isField]);
 
   useEffect(() => {
     setMenuOpen(false);
+    setUserMenuOpen(false);
   }, [location.pathname, setMenuOpen]);
+
+  useEffect(() => {
+    function onKey(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    function onDocClick(e) {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [userMenuOpen]);
 
   async function submitPw(e) {
     e.preventDefault();
@@ -118,267 +344,317 @@ function Sidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
     }
   }
 
+  const displayName = user.display_name || user.username;
+  const roleLabel = isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : 'Satıcı';
+  const homePath = isOwner ? '/' : isField ? '/saha' : '/malzemeler';
+
   return (
     <>
-      <header className="mobile-topbar">
-        <button
-          type="button"
-          className="mobile-menu-btn"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-label="Menüyü aç veya kapat"
-        >
-          {menuOpen ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
-        </button>
-        <div className="mobile-topbar-brand">
-          <strong>PTYP</strong>
-          <span>{isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : 'Tedarikçi'}</span>
+      <header className="app-header">
+        <div className="app-topbar-inner">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Menüyü aç veya kapat"
+            >
+              {menuOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
+            </button>
+            <Link to={homePath} className="topbar-brand">
+              <PtypMark />
+              <span className="topbar-wordmark">PTYP</span>
+            </Link>
+          </div>
+
+          <nav className="topbar-nav" aria-label="Ana navigasyon">
+            {isOwner ? (
+              <div className="domain-switch">
+                {OWNER_DOMAINS.map((domain) => {
+                  const Icon = domain.icon;
+                  const isActive = activeDomain?.id === domain.id;
+                  return (
+                    <button
+                      key={domain.id}
+                      type="button"
+                      className={`domain-btn ${isActive ? 'active' : ''}`}
+                      onClick={() => navigate(domain.items[0].to)}
+                    >
+                      <Icon size={15} strokeWidth={1.75} />
+                      <span>{domain.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="domain-switch">
+                {(isField ? FIELD_ITEMS : SUPPLIER_ITEMS).map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className={({ isActive }) => `domain-btn ${isActive ? 'active' : ''}`}
+                    >
+                      <Icon size={15} strokeWidth={1.75} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            )}
+          </nav>
+
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="cmd-trigger"
+              onClick={() => setCmdOpen(true)}
+              title="Hızlı geçiş (Ctrl+K)"
+            >
+              <Search size={15} strokeWidth={1.75} />
+              <span className="cmd-trigger-text">Hızlı geçiş</span>
+              <kbd className="kbd">Ctrl K</kbd>
+            </button>
+
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
+              aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+            >
+              {theme === 'dark' ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
+            </button>
+
+            <div className="user-menu-wrap" ref={userMenuRef}>
+              <button
+                type="button"
+                className={`user-trigger ${userMenuOpen ? 'open' : ''}`}
+                onClick={() => setUserMenuOpen((v) => !v)}
+                aria-expanded={userMenuOpen}
+              >
+                <span className="user-avatar">
+                  {getInitials(displayName)}
+                  <span className="user-avatar-dot status-dot ok" />
+                </span>
+                <span className="user-trigger-name">{displayName}</span>
+                <ChevronDown size={14} strokeWidth={1.75} className="user-chevron" />
+              </button>
+
+              {userMenuOpen && (
+                <div className="user-popover" role="menu">
+                  <div className="user-popover-head">
+                    <div className="user-popover-name">{displayName}</div>
+                    <div className="user-popover-role">{roleLabel}</div>
+                  </div>
+                  <div className="user-popover-list">
+                    {installPrompt && (
+                      <button
+                        type="button"
+                        className="user-popover-item"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onInstallApp();
+                        }}
+                      >
+                        <Download size={15} strokeWidth={1.75} />
+                        <span>Masaüstüne kur</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="user-popover-item"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setOldPw('');
+                        setNewPw('');
+                        setPwMsg(null);
+                        setPwOpen(true);
+                      }}
+                    >
+                      <KeyRound size={15} strokeWidth={1.75} />
+                      <span>Şifre değiştir</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="user-popover-item danger"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        logout();
+                        navigate('/login');
+                      }}
+                    >
+                      <LogOut size={15} strokeWidth={1.75} />
+                      <span>Çıkış yap</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-        <div className="mobile-topbar-actions">
-          <button
-            type="button"
-            className="mobile-icon-btn"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? 'Aydınlık tema' : 'Karanlık tema'}
-          >
-            {theme === 'dark' ? 'Açık' : 'Koyu'}
-          </button>
-          <button
-            type="button"
-            className="mobile-icon-btn"
-            onClick={() => {
-              logout();
-              navigate('/login');
-            }}
-          >
-            Çıkış
-          </button>
-        </div>
+
+        {isOwner && activeDomain && (
+          <div className="app-subnav">
+            <nav className="app-subnav-inner" aria-label={`${activeDomain.label} alt menü`}>
+              {activeDomain.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) => `subnav-link ${isActive ? 'active' : ''}`}
+                  >
+                    <Icon size={15} strokeWidth={1.75} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+        )}
       </header>
 
-      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+      {menuOpen && <div className="drawer-backdrop" onClick={() => setMenuOpen(false)} />}
 
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        <div className="brand">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <aside className={`mobile-drawer ${menuOpen ? 'open' : ''}`} aria-label="Mobil menü">
+        <div className="drawer-head">
+          <div className="topbar-brand">
             <PtypMark />
-            <div className="brand-text">
-              <h1>PTYP</h1>
-              <p>ENH ve trafo yönetimi</p>
+            <div>
+              <div className="topbar-wordmark">PTYP</div>
+              <div className="drawer-sub">{roleLabel}</div>
             </div>
           </div>
           <button
             type="button"
-            className="sidebar-close-btn"
+            className="icon-btn"
             onClick={() => setMenuOpen(false)}
             aria-label="Menüyü kapat"
           >
-            <X size={16} strokeWidth={1.5} />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
-        <nav>
+
+        <nav className="drawer-nav">
           {isOwner ? (
-            <>
-              <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
-                <LayoutDashboard size={16} strokeWidth={1.5} />
-                <span>Genel bakış</span>
-              </NavLink>
-              <NavLink to="/portfoy" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Briefcase size={16} strokeWidth={1.5} />
-                <span>Portföy</span>
-              </NavLink>
-              <NavLink to="/projeler" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <FolderPlus size={16} strokeWidth={1.5} />
-                <span>Projeler</span>
-              </NavLink>
-
-              <div className="nav-group">Saha ve ilerleme</div>
-              <NavLink to="/saha" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <MapPin size={16} strokeWidth={1.5} />
-                <span>Saha</span>
-              </NavLink>
-              <NavLink to="/is-takibi" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Activity size={16} strokeWidth={1.5} />
-                <span>İş takibi ve güzergah</span>
-              </NavLink>
-              <NavLink to="/planlama" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <TrendingUp size={16} strokeWidth={1.5} />
-                <span>Plan ve gerçekleşme</span>
-              </NavLink>
-              <NavLink to="/gunluk-raporlar" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <ClipboardList size={16} strokeWidth={1.5} />
-                <span>Günlük raporlar</span>
-              </NavLink>
-              <NavLink to="/isg" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <HardHat size={16} strokeWidth={1.5} />
-                <span>İSG</span>
-              </NavLink>
-
-              <div className="nav-group">Maliyet ve hakediş</div>
-              <NavLink to="/kesif" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Calculator size={16} strokeWidth={1.5} />
-                <span>Keşif</span>
-              </NavLink>
-              <NavLink to="/hakedisler" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Receipt size={16} strokeWidth={1.5} />
-                <span>Hakediş yönetimi</span>
-              </NavLink>
-              <NavLink to="/fiyat-farki" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Scale size={16} strokeWidth={1.5} />
-                <span>Fiyat farkı</span>
-              </NavLink>
-              <NavLink to="/kamulastirma" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Map size={16} strokeWidth={1.5} />
-                <span>Kamulaştırma</span>
-              </NavLink>
-
-              <div className="nav-group">Tedarik</div>
-              <NavLink to="/malzemeler" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Package size={16} strokeWidth={1.5} />
-                <span>Malzeme listesi</span>
-              </NavLink>
-              <NavLink to="/depo" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Warehouse size={16} strokeWidth={1.5} />
-                <span>Depo ve stok</span>
-              </NavLink>
-              <NavLink to="/saticilar" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Building2 size={16} strokeWidth={1.5} />
-                <span>Satıcılar</span>
-              </NavLink>
-              <NavLink to="/teklifler" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <FileSpreadsheet size={16} strokeWidth={1.5} />
-                <span>Teklif karşılaştırma</span>
-              </NavLink>
-
-              <div className="nav-group">Yönetim</div>
-              <NavLink to="/belge-kmz" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Compass size={16} strokeWidth={1.5} />
-                <span>Belge → KMZ</span>
-              </NavLink>
-              <NavLink to="/dokumanlar" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <FolderOpen size={16} strokeWidth={1.5} />
-                <span>Dokümanlar</span>
-              </NavLink>
-              <NavLink to="/kullanicilar" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <UsersIcon size={16} strokeWidth={1.5} />
-                <span>Kullanıcılar</span>
-              </NavLink>
-            </>
-          ) : isField ? (
-            <>
-              <div className="nav-group">Saha operasyon</div>
-              <NavLink to="/saha" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <MapPin size={16} strokeWidth={1.5} />
-                <span>Saha ve direk takibi</span>
-              </NavLink>
-              <NavLink to="/gunluk-raporlar" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <ClipboardList size={16} strokeWidth={1.5} />
-                <span>Günlük raporlar</span>
-              </NavLink>
-              <NavLink to="/isg" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <HardHat size={16} strokeWidth={1.5} />
-                <span>İSG ve toolbox</span>
-              </NavLink>
-            </>
+            OWNER_DOMAINS.map((domain) => (
+              <div key={domain.id} className="drawer-group">
+                <div className="drawer-group-title">{domain.label}</div>
+                {domain.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      className={({ isActive }) => `drawer-link ${isActive ? 'active' : ''}`}
+                    >
+                      <Icon size={16} strokeWidth={1.6} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            ))
           ) : (
-            <>
-              <div className="nav-group">Tedarikçi portalı</div>
-              <NavLink to="/malzemeler" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <Package size={16} strokeWidth={1.5} />
-                <span>Açık malzemeler</span>
-              </NavLink>
-              <NavLink to="/tekliflerim" className={({ isActive }) => (isActive ? 'active' : '')}>
-                <FileText size={16} strokeWidth={1.5} />
-                <span>Tekliflerim</span>
-              </NavLink>
-            </>
+            <div className="drawer-group">
+              <div className="drawer-group-title">{isField ? 'Saha operasyon' : 'Tedarikçi portalı'}</div>
+              {(isField ? FIELD_ITEMS : SUPPLIER_ITEMS).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) => `drawer-link ${isActive ? 'active' : ''}`}
+                  >
+                    <Icon size={16} strokeWidth={1.6} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
           )}
         </nav>
-        <div className="sidebar-foot">
-          <div className="sidebar-user">
+
+        <div className="drawer-foot">
+          <div className="drawer-user">
+            <span className="user-avatar">{getInitials(displayName)}</span>
             <div>
-              <div className="user-name">{user.display_name || user.username}</div>
-              <div className="user-role">{isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : 'Satıcı'}</div>
+              <div className="drawer-user-name">{displayName}</div>
+              <div className="drawer-user-role">{roleLabel}</div>
             </div>
-            <span className="status-dot ok" title="Oturum aktif" />
           </div>
-          {installPrompt && (
+          <div className="drawer-foot-actions">
             <button
               type="button"
-              className="theme-toggle"
-              style={{ marginBottom: 8 }}
-              onClick={onInstallApp}
-            >
-              <Download size={14} strokeWidth={1.5} />
-              <span>Masaüstüne kur</span>
-            </button>
-          )}
-          <div className="sidebar-foot-row">
-            <button type="button" className="theme-toggle" onClick={toggleTheme}>
-              {theme === 'dark' ? <Sun size={14} strokeWidth={1.5} /> : <Moon size={14} strokeWidth={1.5} />}
-              <span>{theme === 'dark' ? 'Açık' : 'Koyu'}</span>
-            </button>
-            <button
-              type="button"
-              className="theme-toggle"
+              className="btn btn-sm"
               onClick={() => {
+                setMenuOpen(false);
                 setOldPw('');
                 setNewPw('');
                 setPwMsg(null);
                 setPwOpen(true);
               }}
             >
-              <KeyRound size={14} strokeWidth={1.5} />
+              <KeyRound size={14} strokeWidth={1.75} />
               <span>Şifre</span>
             </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setMenuOpen(false);
+                logout();
+                navigate('/login');
+              }}
+            >
+              <LogOut size={14} strokeWidth={1.75} />
+              <span>Çıkış</span>
+            </button>
           </div>
-          <button
-            type="button"
-            className="logout-btn"
-            onClick={() => {
-              logout();
-              navigate('/login');
-            }}
-          >
-            <LogOut size={14} strokeWidth={1.5} />
-            <span>Çıkış yap</span>
-          </button>
         </div>
-        {pwOpen && (
-          <Modal title="Şifre değiştir" onClose={() => setPwOpen(false)}>
-            <form onSubmit={submitPw}>
-              {pwMsg && <div className="form-error">{pwMsg}</div>}
-              <div className="field">
-                <label>Mevcut şifre *</label>
-                <input
-                  type="password"
-                  value={oldPw}
-                  onChange={(e) => setOldPw(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-              <div className="field">
-                <label>Yeni şifre (en az 6 karakter) *</label>
-                <input
-                  type="password"
-                  minLength={6}
-                  value={newPw}
-                  onChange={(e) => setNewPw(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn" onClick={() => setPwOpen(false)}>
-                  Vazgeç
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={pwBusy}>
-                  {pwBusy ? 'Kaydediliyor…' : 'Güncelle'}
-                </button>
-              </div>
-            </form>
-          </Modal>
-        )}
       </aside>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={flatItems} />
+
+      {pwOpen && (
+        <Modal title="Şifre değiştir" onClose={() => setPwOpen(false)}>
+          <form onSubmit={submitPw}>
+            {pwMsg && <div className="form-error">{pwMsg}</div>}
+            <div className="field">
+              <label>Mevcut şifre *</label>
+              <input
+                type="password"
+                value={oldPw}
+                onChange={(e) => setOldPw(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="field">
+              <label>Yeni şifre (en az 6 karakter) *</label>
+              <input
+                type="password"
+                minLength={6}
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+                required
+              />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setPwOpen(false)}>
+                Vazgeç
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={pwBusy}>
+                {pwBusy ? 'Kaydediliyor…' : 'Güncelle'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }
@@ -464,7 +740,7 @@ function Shell() {
   return (
     <div className={isLogin || isPublic ? 'layout-login' : 'layout'}>
       {!isLogin && !isPublic && (
-        <Sidebar
+        <AppNavigation
           menuOpen={menuOpen}
           setMenuOpen={setMenuOpen}
           installPrompt={installPrompt}
@@ -536,25 +812,25 @@ function Shell() {
         <nav className="mobile-bottom-nav" aria-label="Mobil hızlı menü">
           {user.role === 'owner' && (
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-              <LayoutDashboard size={18} strokeWidth={1.5} />
+              <LayoutDashboard size={18} strokeWidth={1.6} />
               <span>Özet</span>
             </NavLink>
           )}
           <NavLink to="/saha" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-            <MapPin size={18} strokeWidth={1.5} />
+            <MapPin size={18} strokeWidth={1.6} />
             <span>Saha</span>
           </NavLink>
           <NavLink to="/gunluk-raporlar" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-            <ClipboardList size={18} strokeWidth={1.5} />
+            <ClipboardList size={18} strokeWidth={1.6} />
             <span>Günlük</span>
           </NavLink>
           <NavLink to="/isg" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-            <HardHat size={18} strokeWidth={1.5} />
+            <HardHat size={18} strokeWidth={1.6} />
             <span>İSG</span>
           </NavLink>
           {user.role === 'owner' && (
             <NavLink to="/hakedisler" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-              <Receipt size={18} strokeWidth={1.5} />
+              <Receipt size={18} strokeWidth={1.6} />
               <span>Hakediş</span>
             </NavLink>
           )}
@@ -563,7 +839,7 @@ function Shell() {
             className={`mb-item ${menuOpen ? 'active' : ''}`}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            <Menu size={18} strokeWidth={1.5} />
+            <Menu size={18} strokeWidth={1.6} />
             <span>Menü</span>
           </button>
         </nav>
