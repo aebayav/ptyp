@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  FolderPlus,
   HardHat,
   KeyRound,
   LayoutDashboard,
@@ -33,6 +34,7 @@ import { api } from './api';
 import Modal from './components/Modal';
 import Dashboard from './pages/Dashboard';
 import Portfolyo from './pages/Portfolyo';
+import Projects from './pages/Projects';
 import Materials from './pages/Materials';
 import Suppliers from './pages/Suppliers';
 import Quotes from './pages/Quotes';
@@ -183,6 +185,10 @@ function Sidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
               <NavLink to="/portfoy" className={({ isActive }) => (isActive ? 'active' : '')}>
                 <Briefcase size={16} strokeWidth={1.5} />
                 <span>Portföy</span>
+              </NavLink>
+              <NavLink to="/projeler" className={({ isActive }) => (isActive ? 'active' : '')}>
+                <FolderPlus size={16} strokeWidth={1.5} />
+                <span>Projeler</span>
               </NavLink>
 
               <div className="nav-group">Saha ve ilerleme</div>
@@ -487,6 +493,7 @@ function Shell() {
             <>
               <Route path="/" element={<Dashboard />} />
               <Route path="/portfoy" element={<Portfolyo />} />
+              <Route path="/projeler" element={<Projects />} />
               <Route path="/malzemeler" element={<Materials />} />
               <Route path="/saticilar" element={<Suppliers />} />
               <Route path="/teklifler" element={<Quotes />} />
