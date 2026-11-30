@@ -261,7 +261,7 @@ export default function ProgressPayments() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Hakediş Yönetimi</h1>
+          <h1>Hakediş yönetimi</h1>
           <p className="sub">Aylık hakediş hesaplama ve takip</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -325,7 +325,7 @@ export default function ProgressPayments() {
       {error && (
         <div className="error-banner">
           <span>Veriler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={loadPayments}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={loadPayments}>Tekrar dene</button>
         </div>
       )}
 
@@ -341,10 +341,9 @@ export default function ProgressPayments() {
       )}
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : payments.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Henüz hakediş kaydı yok.
         </div>
       ) : (
@@ -444,7 +443,6 @@ export default function ProgressPayments() {
             <div className="empty">Kalemler yükleniyor…</div>
           ) : paymentItems.length === 0 ? (
             <div className="empty">
-              <span className="empty-ico"></span>
               Bu hakedişte kalem yok.
             </div>
           ) : (

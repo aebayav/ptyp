@@ -136,7 +136,7 @@ export default function Materials() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Malzeme Listesi</h1>
+          <h1>Malzeme listesi</h1>
           <p className="sub">Malzeme listesi ve tedarik durumu</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
@@ -148,7 +148,7 @@ export default function Materials() {
       {error && (
         <div className="error-banner">
           <span>Liste yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 
@@ -171,10 +171,9 @@ export default function Materials() {
       </div>
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : items.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Henüz malzeme eklenmemiş. İlk malzemeyi ekleyerek teklif toplamaya başlayın.
         </div>
       ) : (

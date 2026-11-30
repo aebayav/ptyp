@@ -5,7 +5,7 @@ import { fmtDate, useProjects, ProjectBar } from '../utils';
 
 const W = 820;
 const H = 300;
-const PAD = { l: 46, r: 16, t: 18, b: 30 };
+const PAD = { l: 48, r: 16, t: 20, b: 32 };
 
 export default function Planlama() {
   const { projects, projectId, setProjectId } = useProjects();
@@ -43,7 +43,7 @@ export default function Planlama() {
       await loadPlanning(projectId);
       setMsg({
         type: 'ok',
-        text: `Otomatik iş planı oluşturuldu (${res.created_groups} iş grubu, ${res.created_tasks} görev) ve S-eğrisi güncellendi.`,
+        text: `Otomatik iş planı oluşturuldu (${res.created_groups} iş grubu, ${res.created_tasks} görev) ve S-eğrisi güncellendi`,
       });
     } catch (e) {
       setMsg({ type: 'err', text: e.message });
@@ -63,8 +63,8 @@ export default function Planlama() {
         type: 'ok',
         text:
           res.updated > 0
-            ? `${res.updated} iş grubunun ilerlemesi saha direk durumlarından güncellendi.`
-            : 'Tüm iş grupları güncel saha ilerlemesiyle zaten uyumlu.',
+            ? `${res.updated} iş grubunun ilerlemesi saha direk durumlarından güncellendi`
+            : 'Tüm iş grupları güncel saha ilerlemesiyle uyumlu',
       });
     } catch (e) {
       setMsg({ type: 'err', text: e.message });
@@ -80,8 +80,9 @@ export default function Planlama() {
     const x = (i) => PAD.l + ((W - PAD.l - PAD.r) * i) / Math.max(1, n - 1);
     const y = (v) => PAD.t + ((H - PAD.t - PAD.b) * (100 - v)) / 100;
     const pts = (arr) => arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    const actualArea = `${x(0).toFixed(1)},${y(0).toFixed(1)} ${pts(actual)} ${x(n - 1).toFixed(1)},${y(0).toFixed(1)}`;
     const todayIdx = dates.indexOf(data.summary.today);
-    return { x, y, plannedPts: pts(planned), actualPts: pts(actual), todayIdx, dates, planned, actual };
+    return { x, y, plannedPts: pts(planned), actualPts: pts(actual), actualArea, todayIdx, dates, planned, actual };
   }, [data]);
 
   const gantt = useMemo(() => {
@@ -97,23 +98,22 @@ export default function Planlama() {
   }, [data]);
 
   if (!data) {
-    // Boş sayfa yerine: sayfa iskeleti + yükleniyor/hata durumu
     return (
       <div>
         <div className="page-head">
           <div>
-            <h1>Plan &amp; Gerçekleşme</h1>
+            <h1>Plan ve gerçekleşme</h1>
             <p className="sub">Ağırlıklı ilerlemeden otomatik S-eğrisi ve gecikme uyarısı</p>
           </div>
         </div>
         <ProjectBar projects={projects} projectId={projectId} onChange={setProjectId} />
         {msg ? (
-          <div className={msg.type === 'ok' ? 'notice-banner' : 'form-error'} style={{ marginBottom: 12 }}>
+          <div className={msg.type === 'ok' ? 'notice-banner' : 'form-error'}>
             {msg.text}
           </div>
         ) : (
           <div className="card">
-            <div className="empty"><span className="empty-ico"></span>{loading ? 'Yükleniyor…' : 'Plan verisi bulunamadı.'}</div>
+            <div className="empty">{loading ? 'Yükleniyor…' : 'Plan verisi bulunamadı'}</div>
           </div>
         )}
       </div>
@@ -121,20 +121,21 @@ export default function Planlama() {
   }
 
   const s = data.summary;
+  const actualPct = Math.min(100, Math.max(0, Number(s.actual_pct ?? 0)));
 
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1>Plan &amp; Gerçekleşme</h1>
+          <h1>Plan ve gerçekleşme</h1>
           <p className="sub">Ağırlıklı ilerlemeden otomatik S-eğrisi ve gecikme uyarısı</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn" onClick={handleSyncSaha} disabled={busy}>
-            Sahadan Güncelle
+            Sahadan güncelle
           </button>
           <Link to="/is-takibi" className="btn">
-            İş Takibinde Düzenle
+            İş takibinde düzenle
           </Link>
         </div>
       </div>
@@ -142,7 +143,7 @@ export default function Planlama() {
       <ProjectBar projects={projects} projectId={projectId} onChange={setProjectId} />
 
       {msg && (
-        <div className={msg.type === 'ok' ? 'notice-banner' : 'form-error'} style={{ marginBottom: 12 }}>
+        <div className={msg.type === 'ok' ? 'notice-banner' : 'form-error'}>
           {msg.text}
         </div>
       )}
@@ -150,49 +151,78 @@ export default function Planlama() {
       {data.groups.length === 0 ? (
         <div className="card">
           <div className="empty">
-            <div>Bu projede henüz ağırlıklı iş grubu veya takvim tanımlanmamış.</div>
-            <div style={{ marginTop: 10, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-accent" onClick={handleQuickGenerate} disabled={busy}>
-                {busy ? 'Oluşturuluyor…' : 'Otomatik İş Planı Oluştur'}
+            <div>Bu projede henüz ağırlıklı iş grubu veya takvim tanımlanmamış</div>
+            <div style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="btn btn-primary" onClick={handleQuickGenerate} disabled={busy}>
+                {busy ? 'Oluşturuluyor…' : 'Otomatik iş planı oluştur'}
               </button>
               <Link to="/is-takibi" className="btn">
-                İş Takibi Sayfasına Git
+                İş takibi sayfasına git
               </Link>
             </div>
           </div>
         </div>
       ) : (
         <>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-            <div className="card stat-card" style={{ flex: '1 1 150px', minWidth: 150 }}>
+          <div className="grid-cards">
+            <div className="stat-card accent">
               <div className="stat-label">Gerçekleşen</div>
               <div className="stat-value">%{s.actual_pct}</div>
+              <div className="stat-meter" aria-hidden="true">
+                <div className="stat-meter-fill" style={{ width: `${actualPct}%` }} />
+              </div>
             </div>
-            <div className="card stat-card" style={{ flex: '1 1 150px', minWidth: 150 }}>
+            <div className="stat-card">
               <div className="stat-label">Planlanan (bugün)</div>
               <div className="stat-value">%{s.planned_pct}</div>
             </div>
-            <div className={`card stat-card ${s.behind_pct > 0 ? 'stat-warn' : ''}`} style={{ flex: '1 1 150px', minWidth: 150 }}>
+            <div className={`stat-card ${s.behind_pct > 0 ? 'warn' : ''}`}>
               <div className="stat-label">Sapma</div>
-              <div className="stat-value" style={{ color: s.behind_pct > 0 ? '#dc2626' : undefined }}>
+              <div className="stat-value" style={{ color: s.behind_pct > 0 ? 'var(--red)' : undefined }}>
                 {s.behind_pct > 0 ? `−%${s.behind_pct}` : 'Zamanında'}
               </div>
             </div>
-            <div className={`card stat-card ${s.late_groups > 0 ? 'stat-warn' : ''}`} style={{ flex: '1 1 150px', minWidth: 150 }}>
-              <div className="stat-label">Geciken İş Grubu</div>
+            <div className={`stat-card ${s.late_groups > 0 ? 'warn' : ''}`}>
+              <div className="stat-label">Geciken iş grubu</div>
               <div className="stat-value">{s.late_groups}</div>
             </div>
           </div>
 
           {chart && (
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>S-Eğrisi</h3>
-              <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
+              <div className="chart-header">
+                <h3>S-eğrisi</h3>
+                <div className="chart-legend">
+                  <span className="chart-legend-item">
+                    <span className="chart-swatch dashed" />
+                    <span>Planlanan</span>
+                  </span>
+                  <span className="chart-legend-item">
+                    <span className="chart-swatch actual" />
+                    <span>Gerçekleşen</span>
+                  </span>
+                </div>
+              </div>
+              <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
                 {[0, 25, 50, 75, 100].map((v) => (
                   <g key={v}>
-                    <line x1={PAD.l} x2={W - PAD.r} y1={chart.y(v)} y2={chart.y(v)} stroke="var(--row-border)" strokeDasharray="3 4" />
-                    <text x={PAD.l - 8} y={chart.y(v) + 4} textAnchor="end" fontSize={10} fill="var(--muted)">
-                      {v}%
+                    <line
+                      x1={PAD.l}
+                      x2={W - PAD.r}
+                      y1={chart.y(v)}
+                      y2={chart.y(v)}
+                      stroke="var(--row-border)"
+                      strokeDasharray={v === 0 ? undefined : '3 4'}
+                    />
+                    <text
+                      x={PAD.l - 10}
+                      y={chart.y(v) + 4}
+                      textAnchor="end"
+                      fontSize={11}
+                      fontFamily="var(--font-mono)"
+                      fill="var(--muted)"
+                    >
+                      %{v}
                     </text>
                   </g>
                 ))}
@@ -203,45 +233,57 @@ export default function Planlama() {
                       x2={chart.x(chart.todayIdx)}
                       y1={PAD.t}
                       y2={H - PAD.b}
-                      stroke="#dc2626"
-                      strokeDasharray="5 4"
+                      stroke="var(--red)"
+                      strokeWidth={1.2}
+                      strokeDasharray="4 4"
                     />
-                    <text x={chart.x(chart.todayIdx)} y={H - 12} textAnchor="middle" fontSize={10} fill="#dc2626">
+                    <text
+                      x={chart.x(chart.todayIdx)}
+                      y={H - 10}
+                      textAnchor="middle"
+                      fontSize={11}
+                      fontFamily="var(--font-mono)"
+                      fill="var(--red)"
+                    >
                       Bugün
                     </text>
                   </g>
                 )}
-                <polyline points={chart.plannedPts} fill="none" stroke="#2563eb" strokeWidth={2.5} />
-                <polyline points={chart.actualPts} fill="none" stroke="#16a34a" strokeWidth={2.5} />
-                <text x={PAD.l} y={H - 12} fontSize={10} fill="var(--muted)">
+                <polygon points={chart.actualArea} fill="var(--accent-soft)" />
+                <polyline
+                  points={chart.plannedPts}
+                  fill="none"
+                  stroke="var(--muted)"
+                  strokeWidth={1.75}
+                  strokeDasharray="5 4"
+                />
+                <polyline
+                  points={chart.actualPts}
+                  fill="none"
+                  stroke="var(--accent-fill)"
+                  strokeWidth={2.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <text x={PAD.l} y={H - 10} fontSize={11} fontFamily="var(--font-mono)" fill="var(--muted)">
                   {fmtDate(chart.dates[0])}
                 </text>
-                <text x={W - PAD.r} y={H - 12} textAnchor="end" fontSize={10} fill="var(--muted)">
+                <text x={W - PAD.r} y={H - 10} textAnchor="end" fontSize={11} fontFamily="var(--font-mono)" fill="var(--muted)">
                   {fmtDate(chart.dates[chart.dates.length - 1])}
                 </text>
               </svg>
-              <div style={{ display: 'flex', gap: 16, marginTop: 8, fontSize: 12.5 }}>
-                <span>
-                  <span style={{ display: 'inline-block', width: 12, height: 3, background: '#2563eb', verticalAlign: 'middle', marginRight: 5 }} />
-                  Planlanan
-                </span>
-                <span>
-                  <span style={{ display: 'inline-block', width: 12, height: 3, background: '#16a34a', verticalAlign: 'middle', marginRight: 5 }} />
-                  Gerçekleşen
-                </span>
-              </div>
             </div>
           )}
 
           {gantt && (
-            <div className="card" style={{ marginTop: 14 }}>
-              <h3 style={{ marginTop: 0 }}>Gantt</h3>
-              <div className="table-wrap">
+            <div className="card" style={{ marginTop: 16 }}>
+              <h3>Gantt zaman çizelgesi</h3>
+              <div className="table-wrap" style={{ border: 'none' }}>
                 <table>
                   <thead>
                     <tr>
-                      <th style={{ width: 120 }}>Grup</th>
-                      <th style={{ width: '60%' }}>Zaman Çizelgesi</th>
+                      <th style={{ width: 140 }}>Grup</th>
+                      <th style={{ width: '58%' }}>Zaman çizelgesi</th>
                       <th className="num">İlerleme</th>
                       <th>Durum</th>
                     </tr>
@@ -249,36 +291,35 @@ export default function Planlama() {
                   <tbody>
                     {gantt.groups.map((g) => (
                       <tr key={g.id}>
-                        <td style={{ fontWeight: 600 }}>
-                          {g.code}
-                          <div className="muted" style={{ fontSize: 11 }}>
+                        <td style={{ fontWeight: 500 }}>
+                          <span className="mono">{g.code}</span>
+                          <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
                             {g.name}
                           </div>
                         </td>
                         <td>
-                          <div style={{ position: 'relative', height: 22, background: 'var(--soft-bg)', borderRadius: 6 }}>
+                          <div style={{ position: 'relative', height: 24, background: 'var(--soft-bg)', borderRadius: 6 }}>
                             <div
                               style={{
                                 position: 'absolute',
-                                top: 3,
+                                top: 4,
                                 height: 16,
                                 left: `${gantt.pos(g.planned_start)}%`,
                                 width: `${Math.max(3, gantt.pos(g.planned_end || s.today) - gantt.pos(g.planned_start))}%`,
-                                background: g.late ? 'rgba(220,38,38,.15)' : 'rgba(37,99,235,.15)',
+                                background: g.late ? 'var(--error-bg)' : 'var(--accent-soft)',
                                 borderRadius: 4,
-                                border: `1.5px solid ${g.late ? '#dc2626' : '#2563eb'}`,
+                                border: `1px solid ${g.late ? 'var(--red)' : 'var(--accent-fill)'}`,
                               }}
                             />
                             <div
                               style={{
                                 position: 'absolute',
-                                top: 5,
+                                top: 6,
                                 height: 12,
                                 left: `${gantt.pos(g.planned_start)}%`,
                                 width: `${Math.max(0, ((gantt.pos(g.planned_end || s.today) - gantt.pos(g.planned_start)) * Math.min(100, g.progress)) / 100)}%`,
-                                background: g.late ? '#dc2626' : '#2563eb',
+                                background: g.late ? 'var(--red)' : 'var(--accent-fill)',
                                 borderRadius: 3,
-                                opacity: 0.85,
                               }}
                             />
                             {gantt.todayPos >= 0 && (
@@ -289,8 +330,8 @@ export default function Planlama() {
                                   bottom: 0,
                                   left: `${gantt.todayPos}%`,
                                   width: 1.5,
-                                  background: '#dc2626',
-                                  opacity: 0.6,
+                                  background: 'var(--red)',
+                                  opacity: 0.7,
                                 }}
                               />
                             )}
@@ -315,8 +356,8 @@ export default function Planlama() {
           )}
 
           {s.late_groups > 0 && (
-            <div className="form-error" style={{ marginTop: 14 }}>
-              {s.late_groups} iş grubu planının gerisinde. En çok geride kalanlar:{' '}
+            <div className="form-error" style={{ marginTop: 16 }}>
+              {s.late_groups} iş grubu planının gerisinde:{' '}
               {data.groups
                 .filter((g) => g.late)
                 .sort((a, b) => b.behind_pct - a.behind_pct)

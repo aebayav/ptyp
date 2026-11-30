@@ -21,15 +21,15 @@ export const CATEGORY_SUGGESTIONS = [
 ];
 
 export const MATERIAL_STATUS = {
-  open: { label: 'Teklif Toplanıyor', cls: 'badge-blue' },
+  open: { label: 'Teklif toplanıyor', cls: 'badge-blue' },
   evaluating: { label: 'Değerlendirmede', cls: 'badge-amber' },
-  ordered: { label: 'Sipariş Verildi', cls: 'badge-green' },
-  delivered: { label: 'Teslim Alındı', cls: 'badge-gray' },
+  ordered: { label: 'Sipariş verildi', cls: 'badge-green' },
+  delivered: { label: 'Teslim alındı', cls: 'badge-gray' },
 };
 
 export const QUOTE_STATUS = {
-  requested: { label: 'Talep Edildi', cls: 'badge-amber' },
-  received: { label: 'Teklif Alındı', cls: 'badge-blue' },
+  requested: { label: 'Talep edildi', cls: 'badge-amber' },
+  received: { label: 'Teklif alındı', cls: 'badge-blue' },
   selected: { label: 'Seçildi', cls: 'badge-green' },
 };
 
@@ -179,10 +179,8 @@ export function useProjects(preferredId = null) {
 
 export function ProjectBar({ projects, projectId, onChange, formatOption, children }) {
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
-      <span className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>
-        PROJE:
-      </span>
+    <div className="project-bar">
+      <span className="project-bar-label">Proje</span>
       <select value={projectId ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
         {projects.map((p) => (
           <option key={p.id} value={p.id}>

@@ -4,6 +4,73 @@ import { api, getApiBaseUrl, setApiBaseUrl } from '../api';
 import { useAuth } from '../AuthContext';
 import { PtypMark } from '../App';
 
+function CorridorSchematic() {
+  return (
+    <div className="auth-schematic-wrap" aria-hidden="true">
+      <svg className="auth-schematic-svg" viewBox="0 0 520 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        {/* Elevation baseline & terrain profile */}
+        <path
+          d="M 16 184 Q 110 176, 195 162 T 370 170 T 504 156"
+          stroke="rgba(237, 241, 247, 0.16)"
+          strokeWidth="1.2"
+        />
+        <line x1="16" y1="196" x2="504" y2="196" stroke="rgba(237, 241, 247, 0.08)" strokeDasharray="3 4" />
+
+        {/* Catenary conductors (upper & lower phase curves) */}
+        <path
+          d="M 88 76 Q 178 112, 268 62 Q 354 104, 440 70"
+          stroke="rgba(237, 241, 247, 0.28)"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M 88 94 Q 178 130, 268 80 Q 354 122, 440 88"
+          stroke="#f59e0b"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M 88 54 Q 178 82, 268 42 Q 354 78, 440 50"
+          stroke="rgba(237, 241, 247, 0.14)"
+          strokeWidth="1"
+          strokeDasharray="4 4"
+        />
+
+        {/* Tower 1 (D-01) */}
+        <g stroke="rgba(237, 241, 247, 0.55)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M 88 54 L 74 176 M 88 54 L 102 176" />
+          <path d="M 68 76 H 108 M 72 94 H 104 M 78 122 H 98 M 76 148 H 100" />
+          <path d="M 81 94 L 97 122 M 95 94 L 79 122 M 79 122 L 99 148 M 97 122 L 77 148" strokeOpacity="0.45" />
+        </g>
+
+        {/* Tower 2 (D-02 — active highlighted pole) */}
+        <g stroke="#edf1f7" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M 268 42 L 251 163 M 268 42 L 285 163" />
+          <path d="M 244 62 H 292 M 248 80 H 288 M 256 108 H 280 M 253 134 H 283" />
+          <path d="M 259 80 L 279 108 M 277 80 L 257 108 M 257 108 L 282 134 M 279 108 L 254 134" strokeOpacity="0.45" />
+        </g>
+        <circle cx="268" cy="42" r="4" fill="#f59e0b" />
+
+        {/* Tower 3 (D-03) */}
+        <g stroke="rgba(237, 241, 247, 0.55)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M 440 50 L 426 160 M 440 50 L 454 160" />
+          <path d="M 420 70 H 460 M 424 88 H 456 M 430 116 H 450 M 428 138 H 452" />
+          <path d="M 433 88 L 449 116 M 447 88 L 431 116" strokeOpacity="0.45" />
+        </g>
+
+        {/* Pole index labels */}
+        <text x="88" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="11" fontFamily="IBM Plex Mono, monospace">
+          D-01
+        </text>
+        <text x="268" y="212" textAnchor="middle" fill="#f59e0b" fontSize="11" fontFamily="IBM Plex Mono, monospace" fontWeight="500">
+          D-02 · 380 kV
+        </text>
+        <text x="440" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="11" fontFamily="IBM Plex Mono, monospace">
+          D-03
+        </text>
+      </svg>
+    </div>
+  );
+}
+
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -75,113 +142,140 @@ export default function Login() {
   }
 
   return (
-    <div className="layout-login">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-brand-row">
+    <div className="auth-shell">
+      <section className="auth-visual">
+        <div className="auth-visual-head">
+          <div className="auth-visual-brand">
             <PtypMark />
-            <h1>PTYP</h1>
-            {demoAccounts.length > 0 && (
-              <span className="pill" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 600 }}>
-                DEMO
-              </span>
-            )}
+            <span className="auth-wordmark">PTYP</span>
           </div>
-          <p>ENH ve trafo merkezi proje yönetimi</p>
+          <span className="auth-visual-spec">ENH · Trafo Merkezi</span>
         </div>
-        {error && <div className="form-error">{error}</div>}
-        {demoAccounts.length > 0 && (
-          <div
-            style={{
-              marginBottom: 16,
-              padding: 12,
-              borderRadius: 8,
-              background: 'var(--soft-bg)',
-              border: '1px solid var(--border)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Tek tıkla demo girişi (örnek veriler)
+
+        <div>
+          <CorridorSchematic />
+          <div className="auth-visual-copy">
+            <h2>Güzergahtan hakedişe tek hat görünürlüğü</h2>
+            <p>
+              Direk montaj ilerlemesi, kamulaştırma parselleri, malzeme tedariği ve hakediş kesintilerini saha ve merkez ekipleri için tek kayıt sisteminde toplar.
+            </p>
+          </div>
+        </div>
+
+        <div className="auth-visual-foot">
+          <span className="auth-visual-foot-item">
+            <span className="status-dot amber" />
+            <span>Saha ve direk takibi</span>
+          </span>
+          <span className="auth-visual-foot-item">
+            <span className="status-dot ok" />
+            <span>Keşif ve hakediş</span>
+          </span>
+          <span className="auth-visual-foot-item">
+            <span className="status-dot" />
+            <span>Tedarik portalı</span>
+          </span>
+        </div>
+      </section>
+
+      <section className="auth-panel">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="auth-brand-row">
+              <h1>Oturum açın</h1>
+              {demoAccounts.length > 0 && (
+                <span className="pill" style={{ marginLeft: 'auto' }}>
+                  Demo
+                </span>
+              )}
             </div>
-            {demoAccounts.map((acc) => (
-              <button
-                key={acc.username}
-                type="button"
-                disabled={busy}
-                onClick={() => loginAsDemo(acc.username)}
-                className="btn"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  textAlign: 'left',
-                  padding: '9px 11px',
-                  width: '100%',
-                  height: 'auto',
-                  whiteSpace: 'normal',
-                  overflowWrap: 'break-word',
-                  lineHeight: 1.35,
-                  gap: 3,
-                }}
-              >
-                <span style={{ fontWeight: 600, fontSize: 13, width: '100%' }}>{acc.label}</span>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 400, width: '100%' }}>{acc.desc}</span>
-              </button>
-            ))}
+            <p>İş sahibi, saha ekibi ve satıcı hesapları</p>
           </div>
-        )}
-        <form onSubmit={submit}>
-          <div className="field">
-            <label>Kullanıcı adı</label>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required autoComplete="username" />
-          </div>
-          <div className="field">
-            <label>Şifre</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-          </div>
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'Giriş yapılıyor…' : 'Giriş yap'}
-          </button>
-        </form>
-        <p className="auth-note">
-          İş sahibi, saha ekibi ve satıcı hesapları aynı ekrandan giriş yapar ·{' '}
-          <button
-            type="button"
-            onClick={() => setShowServerCfg((v) => !v)}
-            style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', padding: 0, fontSize: 12, textDecoration: 'underline' }}
-          >
-            Sunucu ayarı
-          </button>
-        </p>
-        {showServerCfg && (
-          <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--soft-bg)', border: '1px solid var(--border)' }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 500, marginBottom: 6, color: 'var(--text-secondary)' }}>
-              Sunucu adresi (APK / uzak bağlantı)
-            </label>
-            <div style={{ display: 'flex', gap: 8 }}>
+
+          {error && <div className="form-error">{error}</div>}
+
+          {demoAccounts.length > 0 && (
+            <div className="demo-box">
+              <div className="demo-box-title">Tek tıkla demo girişi</div>
+              {demoAccounts.map((acc) => (
+                <button
+                  key={acc.username}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => loginAsDemo(acc.username)}
+                  className="btn demo-account-btn"
+                >
+                  <span className="demo-account-label">{acc.label}</span>
+                  <span className="demo-account-desc">{acc.desc}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={submit}>
+            <div className="field">
+              <label htmlFor="login-username">Kullanıcı adı</label>
               <input
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="https://ptyp.sirketiniz.com"
-                style={{ flex: 1, height: 32, fontSize: 12.5, padding: '0 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--input-bg)', color: 'var(--text)' }}
+                id="login-username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoFocus
+                required
+                autoComplete="username"
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setApiBaseUrl(serverUrl);
-                  setShowServerCfg(false);
-                }}
-              >
-                Kaydet
-              </button>
             </div>
-          </div>
-        )}
-      </div>
+            <div className="field">
+              <label htmlFor="login-password">Şifre</label>
+              <input
+                id="login-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+              {busy ? 'Giriş yapılıyor…' : 'Giriş yap'}
+            </button>
+          </form>
+
+          <p className="auth-note">
+            Uzak sunucu veya mobil bağlantı için{' '}
+            <button
+              type="button"
+              className="auth-note-link"
+              onClick={() => setShowServerCfg((v) => !v)}
+            >
+              sunucu ayarını düzenleyin
+            </button>
+          </p>
+
+          {showServerCfg && (
+            <div className="auth-server-box">
+              <label htmlFor="server-url-input">Sunucu adresi</label>
+              <div className="auth-server-row">
+                <input
+                  id="server-url-input"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  placeholder="https://ptyp.sirketiniz.com"
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setApiBaseUrl(serverUrl);
+                    setShowServerCfg(false);
+                  }}
+                >
+                  Kaydet
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

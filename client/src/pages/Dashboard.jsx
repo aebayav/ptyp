@@ -55,8 +55,10 @@ export default function Dashboard() {
 
   const recentMaterials = [...materials]
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .slice(0, 5);
-  const pendingQuotes = quotes.filter((q) => q.status === 'requested').slice(0, 5);
+    .slice(0, 6);
+  const pendingQuotes = quotes.filter((q) => q.status === 'requested').slice(0, 6);
+  const overallPct = Math.min(100, Math.max(0, Number(overview.overallProgress ?? 0)));
+  const sahaPct = Math.min(100, Math.max(0, Number(overview.sahaProgress ?? 0)));
 
   return (
     <div>
@@ -78,14 +80,20 @@ export default function Dashboard() {
         <Link to="/is-takibi" style={{ textDecoration: 'none', color: 'inherit' }}>
           <div className="stat-card">
             <div className="stat-label">Fiziki ilerleme</div>
-            <div className="stat-value">%{overview.overallProgress ?? 0}</div>
+            <div className="stat-value">%{overallPct}</div>
+            <div className="stat-meter" aria-hidden="true">
+              <div className="stat-meter-fill" style={{ width: `${overallPct}%` }} />
+            </div>
             <div className="stat-meta">{overview.openTasks ?? 0} açık görev</div>
           </div>
         </Link>
         <Link to="/saha" style={{ textDecoration: 'none', color: 'inherit' }}>
           <div className="stat-card accent">
             <div className="stat-label">Saha ilerlemesi</div>
-            <div className="stat-value">%{overview.sahaProgress ?? 0}</div>
+            <div className="stat-value">%{sahaPct}</div>
+            <div className="stat-meter" aria-hidden="true">
+              <div className="stat-meter-fill" style={{ width: `${sahaPct}%` }} />
+            </div>
             <div className="stat-meta">{overview.sahaPoles ?? 0} direk</div>
           </div>
         </Link>
@@ -143,12 +151,15 @@ export default function Dashboard() {
         </Link>
       </div>
 
-      <div className="two-col">
+      <div className="dashboard-split">
         <div className="card">
-          <h3>Son eklenen malzemeler</h3>
+          <div className="card-head">
+            <h3>Son eklenen malzemeler</h3>
+            <Link to="/malzemeler" className="card-head-link">Tümü</Link>
+          </div>
           {recentMaterials.length === 0 ? (
             <div className="empty">
-              Henüz malzeme yok. <Link to="/malzemeler">Malzeme listesinden başlayın</Link>
+              Henüz malzeme yok — <Link to="/malzemeler">malzeme listesinden ekleyin</Link>
             </div>
           ) : (
             <div className="table-wrap" style={{ border: 'none' }}>
@@ -174,25 +185,25 @@ export default function Dashboard() {
         </div>
 
         <div className="card">
-          <h3>Bekleyen teklif talepleri</h3>
+          <div className="card-head">
+            <h3>Bekleyen teklif talepleri</h3>
+            <Link to="/teklifler" className="card-head-link">Karşılaştır</Link>
+          </div>
           {pendingQuotes.length === 0 ? (
             <div className="empty">Bekleyen teklif talebi yok</div>
           ) : (
-            <div className="table-wrap" style={{ border: 'none' }}>
-              <table>
-                <thead>
-                  <tr><th>Malzeme</th><th>Satıcı</th><th>Tarih</th></tr>
-                </thead>
-                <tbody>
-                  {pendingQuotes.map((q) => (
-                    <tr key={q.id}>
-                      <td>{q.material_name}</td>
-                      <td className="muted">{q.supplier_name}</td>
-                      <td className="muted mono">{fmtDate(q.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="compact-list">
+              {pendingQuotes.map((q) => (
+                <div key={q.id} className="compact-row">
+                  <div className="compact-row-main">
+                    <div className="compact-row-title">{q.material_name}</div>
+                    <div className="compact-row-sub">{q.supplier_name}</div>
+                  </div>
+                  <span className="muted mono" style={{ fontSize: 12, flexShrink: 0 }}>
+                    {fmtDate(q.created_at)}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -57,7 +57,7 @@ export default function SupplierMaterials() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Açık Malzemeler</h1>
+          <h1>Açık malzemeler</h1>
           <p className="sub">Teklif bekleyen malzemeler</p>
         </div>
       </div>
@@ -71,7 +71,7 @@ export default function SupplierMaterials() {
       {error && (
         <div className="error-banner">
           <span>Liste yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 
@@ -88,10 +88,9 @@ export default function SupplierMaterials() {
       </div>
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : materials.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Şu anda teklif toplanan malzeme yok. Daha sonra tekrar kontrol edin.
         </div>
       ) : (

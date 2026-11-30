@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { api } from '../api';
 import Modal from '../components/Modal';
 import { fmtMoney, fmtDate, useProjects } from '../utils';
@@ -62,7 +63,7 @@ export default function Portfolyo() {
         </div>
         <div className="error-banner">
           <span>Veriler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       </div>
     );
@@ -73,7 +74,7 @@ export default function Portfolyo() {
       <div>
         <div className="page-head"><h1>Portföy</h1></div>
         <div className="card">
-          <div className="empty"><span className="empty-ico"></span>{loading ? 'Yükleniyor…' : 'Veri bulunamadı.'}</div>
+          <div className="empty">{loading ? 'Yükleniyor…' : 'Veri bulunamadı'}</div>
         </div>
       </div>
     );
@@ -88,21 +89,22 @@ export default function Portfolyo() {
       <div className="page-head">
         <div>
           <h1>Portföy</h1>
-          <p className="sub">Firmanın tüm projeleri — ilerleme, hakediş ve uyarılar tek bakışta</p>
+          <p className="sub">Tüm projelerin ilerleme, hakediş ve uyarı durumu</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn" onClick={load} disabled={loading}>
             {loading ? 'Yenileniyor…' : 'Yenile'}
           </button>
           <button
-            className="btn btn-accent"
+            className="btn btn-primary"
             onClick={() => {
               setForm(EMPTY_PROJ);
               setFormErr(null);
               setNewOpen(true);
             }}
           >
-            + Yeni Proje
+            <Plus size={16} strokeWidth={1.5} />
+            <span>Yeni proje</span>
           </button>
         </div>
       </div>
@@ -161,7 +163,7 @@ export default function Portfolyo() {
                       onClick={goProject(p.id)}
                       style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}
                     >
-                      <div style={{ fontWeight: 600 }}>{p.progress.toFixed(1)}%</div>
+                      <div className="mono" style={{ fontWeight: 500 }}>%{p.progress.toFixed(1)}</div>
                       <div className="progress-track mini" style={{ marginTop: 4 }}>
                         <div className="progress-fill" style={{ width: `${p.progress}%` }} />
                       </div>
@@ -174,11 +176,11 @@ export default function Portfolyo() {
                         onClick={goProject(p.id)}
                         style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}
                       >
-                        <div style={{ fontWeight: 600 }}>{p.saha_progress.toFixed(1)}%</div>
+                        <div className="mono" style={{ fontWeight: 500 }}>%{p.saha_progress.toFixed(1)}</div>
                         <div className="progress-track mini" style={{ marginTop: 4 }}>
                           <div className="progress-fill" style={{ width: `${p.saha_progress}%` }} />
                         </div>
-                        <div className="muted" style={{ fontSize: 12 }}>{p.saha_poles} direk</div>
+                        <div className="muted mono" style={{ fontSize: 12, marginTop: 2 }}>{p.saha_poles} direk</div>
                       </Link>
                     ) : (
                       <span className="muted">—</span>
@@ -192,11 +194,11 @@ export default function Portfolyo() {
                         style={{ textDecoration: 'none', color: 'inherit' }}
                       >
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {p.payments.draft > 0 && <span className="badge badge-amber">{p.payments.draft}T</span>}
-                          {p.payments.submitted > 0 && <span className="badge badge-blue">{p.payments.submitted}O</span>}
-                          {p.payments.approved > 0 && <span className="badge badge-green">{p.payments.approved}A</span>}
+                          {p.payments.draft > 0 && <span className="badge badge-amber mono">{p.payments.draft}T</span>}
+                          {p.payments.submitted > 0 && <span className="badge badge-blue mono">{p.payments.submitted}O</span>}
+                          {p.payments.approved > 0 && <span className="badge badge-green mono">{p.payments.approved}A</span>}
                         </div>
-                        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{fmtMoney(p.payments.total_amount)}</div>
+                        <div className="muted mono" style={{ fontSize: 12, marginTop: 4 }}>{fmtMoney(p.payments.total_amount)}</div>
                       </Link>
                     ) : (
                       <span className="muted">—</span>

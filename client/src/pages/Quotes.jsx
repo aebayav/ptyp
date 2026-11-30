@@ -204,10 +204,10 @@ export default function Quotes() {
   if (error) {
     return (
       <div>
-        <div className="page-head"><h1>Teklif &amp; Karşılaştırma</h1></div>
+        <div className="page-head"><h1>Teklif karşılaştırma</h1></div>
         <div className="error-banner">
           <span>Veriler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       </div>
     );
@@ -216,8 +216,8 @@ export default function Quotes() {
   if (loading) {
     return (
       <div>
-        <div className="page-head"><h1>Teklif &amp; Karşılaştırma</h1></div>
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="page-head"><h1>Teklif karşılaştırma</h1></div>
+        <div className="empty">Yükleniyor…</div>
       </div>
     );
   }
@@ -225,9 +225,8 @@ export default function Quotes() {
   if (materials.length === 0) {
     return (
       <div>
-        <div className="page-head"><h1>Teklif &amp; Karşılaştırma</h1></div>
+        <div className="page-head"><h1>Teklif karşılaştırma</h1></div>
         <div className="empty">
-          <span className="empty-ico"></span>
           Teklif toplamak için önce malzeme eklemelisiniz.{' '}
           <Link to="/malzemeler">Malzeme Listesi </Link>
         </div>
@@ -239,7 +238,7 @@ export default function Quotes() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Teklif &amp; Karşılaştırma</h1>
+          <h1>Teklif karşılaştırma</h1>
           <p className="sub">Teklif toplayın, en uygununu seçin</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -296,7 +295,6 @@ export default function Quotes() {
           <div className="quote-panel">
             {!selectedMaterial ? (
               <div className="empty">
-                <span className="empty-ico"></span>
                 Soldan bir malzeme seçerek tekliflerini görün.
               </div>
             ) : (
@@ -341,7 +339,6 @@ export default function Quotes() {
 
                 {materialQuotes.length === 0 ? (
                   <div className="empty">
-                    <span className="empty-ico"></span>
                     Bu malzeme için henüz teklif yok. "Teklif Ekle" ile başlayın.
                   </div>
                 ) : (

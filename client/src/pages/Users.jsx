@@ -118,12 +118,12 @@ export default function Users() {
       {error && (
         <div className="error-banner">
           <span>Liste yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : (
         <div className="table-wrap">
           <table>

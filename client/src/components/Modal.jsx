@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { X } from 'lucide-react';
 
 export default function Modal({ title, onClose, children }) {
   useEffect(() => {
@@ -20,7 +21,7 @@ export default function Modal({ title, onClose, children }) {
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} title="Kapat (Esc)" aria-label="Kapat">
-            ✕
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
         <div className="modal-body">{children}</div>

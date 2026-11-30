@@ -180,7 +180,7 @@ export default function DailyReports() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Saha Günlük Raporu</h1>
+          <h1>Günlük raporlar</h1>
           <p className="sub">Günlük personel, ekipman ve imalat kaydı</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
@@ -204,7 +204,7 @@ export default function DailyReports() {
       {error && (
         <div className="error-banner">
           <span>Veriler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={loadReports}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={loadReports}>Tekrar dene</button>
         </div>
       )}
 
@@ -220,10 +220,9 @@ export default function DailyReports() {
       )}
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : reports.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Henüz rapor yok. İlk raporu ekleyin.
         </div>
       ) : (

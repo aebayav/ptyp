@@ -108,7 +108,6 @@ function MapView({ poles, route, segments }) {
   if (mapError) {
     return (
       <div className="empty" style={{ border: '1px dashed var(--border)', borderRadius: 12, marginBottom: 16 }}>
-        <span className="empty-ico"></span>
         {mapError} — koordinat tablosu aşağıda.
       </div>
     );
@@ -295,7 +294,7 @@ export default function RouteMap({ embedded = false, projectId = null }) {
       {!embedded && (
         <div className="page-head">
           <div>
-            <h1>Güzergah &amp; Direkler</h1>
+            <h1>Güzergah ve direkler</h1>
             <p className="sub">KMZ'den direk koordinatlarını içe aktarın</p>
           </div>
           {poles.length > 0 && (
@@ -432,15 +431,14 @@ export default function RouteMap({ embedded = false, projectId = null }) {
       {error && (
         <div className="error-banner">
           <span>Veriler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : poles.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Henüz güzergah yüklenmemiş. Google Earth'ten dışa aktardığınız KMZ dosyasını yukarıdan yükleyin.
         </div>
       ) : (

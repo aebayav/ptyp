@@ -1007,7 +1007,7 @@ export default function Saha() {
           ) : (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>
                   En Yakın Direk
                 </div>
                 <div style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>

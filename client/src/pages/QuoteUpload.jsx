@@ -40,7 +40,7 @@ export default function QuoteUpload() {
       <div className="upload-head">
         <span className="brand-logo"></span>
         <div>
-          <h1>PTYP — Teklif Yükleme</h1>
+          <h1>PTYP teklif yükleme</h1>
           <p>Elektrik Nakil Hattı &amp; Trafo Merkezi Projesi</p>
         </div>
       </div>

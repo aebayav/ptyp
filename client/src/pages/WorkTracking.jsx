@@ -501,7 +501,7 @@ export default function WorkTracking() {
     <div>
       <div className="page-head">
         <div>
-          <h1>İş Takibi &amp; Güzergah</h1>
+          <h1>İş takibi ve güzergah</h1>
           <p className="sub">İş grupları, görevler ve ilerleme</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -577,7 +577,7 @@ export default function WorkTracking() {
           {error && (
             <div className="error-banner">
               <span>Veriler yüklenemedi: {error}</span>
-              <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+              <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
             </div>
           )}
 
@@ -603,10 +603,9 @@ export default function WorkTracking() {
           </div>
 
           {loading ? (
-            <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+            <div className="empty">Yükleniyor…</div>
           ) : groups.length === 0 ? (
             <div className="empty">
-              <span className="empty-ico"></span>
               <div>Henüz iş grubu yok.</div>
               <div style={{ marginTop: 10, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <button className="btn btn-accent" onClick={openAutoWizard}>
@@ -706,7 +705,6 @@ export default function WorkTracking() {
 
               {groupTasks.length === 0 ? (
                 <div className="empty">
-                  <span className="empty-ico"></span>
                   Bu grupta henüz görev yok.
                 </div>
               ) : (

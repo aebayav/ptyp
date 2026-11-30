@@ -120,7 +120,7 @@ export default function Suppliers() {
       {error && (
         <div className="error-banner">
           <span>Liste yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 
@@ -137,10 +137,9 @@ export default function Suppliers() {
       </div>
 
       {loading ? (
-        <div className="empty"><span className="empty-ico"></span>Yükleniyor…</div>
+        <div className="empty">Yükleniyor…</div>
       ) : items.length === 0 ? (
         <div className="empty">
-          <span className="empty-ico"></span>
           Henüz satıcı kaydedilmemiş. Teklif toplamadan önce satıcıları ekleyin.
         </div>
       ) : (

@@ -123,7 +123,7 @@ export default function Projects() {
       {error && (
         <div className="error-banner">
           <span>Projeler yüklenemedi: {error}</span>
-          <button className="btn btn-sm" onClick={load}>Tekrar Dene</button>
+          <button className="btn btn-sm" onClick={load}>Tekrar dene</button>
         </div>
       )}
 

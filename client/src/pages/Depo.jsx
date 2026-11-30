@@ -182,7 +182,7 @@ export default function Depo() {
     <div>
       <div className="page-head">
         <div>
-          <h1>Depo &amp; Stok</h1>
+          <h1>Depo ve stok</h1>
           <p className="sub">İrsaliye girişi, sahaya sevk, sarfiyat — keşif ile karşılaştırmalı</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

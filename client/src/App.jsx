@@ -473,10 +473,10 @@ function Shell() {
       )}
       <main className={isLogin || isPublic ? 'main-login' : 'main'}>
         {demoMode && !isLogin && !isPublic && (
-          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <div className="notice-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="status-dot amber" />
             <span>
-              <strong>Demo ortamı</strong> — örnek verilerle inceliyorsunuz; burada yapılan işlemler canlı sistemi etkilemez.
+              <strong>Demo ortamı</strong> — örnek verilerle inceliyorsunuz; burada yapılan işlemler canlı sistemi etkilemez
             </span>
           </div>
         )}
