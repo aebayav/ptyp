@@ -57,13 +57,13 @@ function CorridorSchematic() {
         </g>
 
         {/* Pole index labels */}
-        <text x="88" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="11" fontFamily="IBM Plex Mono, monospace">
+        <text x="88" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="12" fontFamily="Nunito, sans-serif" fontWeight="600">
           D-01
         </text>
-        <text x="268" y="212" textAnchor="middle" fill="#f59e0b" fontSize="11" fontFamily="IBM Plex Mono, monospace" fontWeight="500">
+        <text x="268" y="212" textAnchor="middle" fill="#f59e0b" fontSize="12" fontFamily="Nunito, sans-serif" fontWeight="700">
           D-02 · 380 kV
         </text>
-        <text x="440" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="11" fontFamily="IBM Plex Mono, monospace">
+        <text x="440" y="212" textAnchor="middle" fill="#7f8b9b" fontSize="12" fontFamily="Nunito, sans-serif" fontWeight="600">
           D-03
         </text>
       </svg>

@@ -1,4 +1,4 @@
-/* PTYP — Steel-Slate Technical Design System (4px scale, IBM Plex Sans + Mono) */
+/* PTYP — Steel-Slate Design System (4px scale, Nunito) */
 
 :root {
   /* Steel-Slate Light Ramp */
@@ -81,7 +81,7 @@
   --shadow-float: 0 10px 28px rgba(17, 21, 27, 0.08);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: 'Nunito', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-mono: 'Nunito', system-ui, -apple-system, sans-serif;
 }
 
 [data-theme='dark'] {
