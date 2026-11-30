@@ -208,6 +208,8 @@ export default function Saha() {
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideBusy, setOverrideBusy] = useState(false);
   const [overrideErr, setOverrideErr] = useState(null);
+  const [erectionModalIdx, setErectionModalIdx] = useState(null);
+  const [erectionNote, setErectionNote] = useState('');
   const [reqForm, setReqForm] = useState({ item_name: '', qty: '1', unit: 'adet', pole_ref: '', needed_by: '', note: '' });
 
   const mapDivRef = useRef(null);
@@ -269,7 +271,7 @@ export default function Saha() {
     }
   }
 
-  async function advancePoleStage(lp) {
+  async function advancePoleStage(lp, customNote = '') {
     if (!lp || !lp.can_advance || !lp.next_stage) return;
     const tl = Number(lp.next_stage_amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
     const ok = window.confirm(
@@ -278,8 +280,9 @@ export default function Saha() {
     if (!ok) return;
     setAdvancingIdx(lp.idx);
     try {
-      const res = await api.post(`/api/ledger/${projectId}/poles/${lp.idx}/advance`, {});
+      const res = await api.post(`/api/ledger/${projectId}/poles/${lp.idx}/advance`, { note: customNote });
       const added = Number(res?.added_amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+      setErectionNote('');
       await load();
       setMsg({
         type: 'ok',
@@ -1341,6 +1344,17 @@ export default function Saha() {
                               Kilitli ({lp.next_stage_label}): {lp.block_reason}
                             </div>
                           )}
+                          {lp?.erection_sub && (lp.next_stage === 'erection' || (lp.erection_sub.progress_pct > 0 && lp.erection_sub.progress_pct < 100)) && (
+                            <div style={{ marginTop: 6, maxWidth: 420 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                                <span className="muted">Montaj alt aşamaları (5 adım)</span>
+                                <strong style={{ fontFamily: 'var(--font-mono)' }}>%{lp.erection_sub.progress_pct}</strong>
+                              </div>
+                              <div className="progress-track mini">
+                                <div className="progress-fill" style={{ width: `${lp.erection_sub.progress_pct}%` }} />
+                              </div>
+                            </div>
+                          )}
                           {p.note && (
                             <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                               {p.note}
@@ -1365,6 +1379,18 @@ export default function Saha() {
                             </button>
                           ) : (
                             <span className="badge badge-green">Tüm Aşamalar Kilitli</span>
+                          )}
+                          {lp?.erection_sub && (lp.next_stage === 'erection' || lp.erection_sub.progress_pct > 0) && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                setErectionNote('');
+                                setErectionModalIdx(p.idx);
+                              }}
+                            >
+                              Montaj (%{lp.erection_sub.progress_pct})
+                            </button>
                           )}
                           {lp?.spec && (
                             <button
@@ -2685,6 +2711,104 @@ export default function Saha() {
           </form>
         </Modal>
       )}
+
+      {/* MODAL 6: MONTAJ 5 ALT AŞAMA DETAYI */}
+      {erectionModalIdx != null && ledgerPolesByIdx[erectionModalIdx] && (() => {
+        const lp = ledgerPolesByIdx[erectionModalIdx];
+        const er = lp.erection_sub;
+        const steelTon = (Number(lp.spec?.steel_kg || 0) / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+        return (
+          <Modal
+            title={`Direk Montaj Detayı — ${lp.name} (%${er.progress_pct})`}
+            onClose={() => setErectionModalIdx(null)}
+          >
+            <div style={{ marginBottom: 12, fontSize: 12.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                <span>
+                  Tip: <strong>{lp.spec?.tower_type}</strong> ({lp.spec?.voltage_kv}) · Onaylı Çelik:{' '}
+                  <strong>{steelTon} ton</strong>
+                </span>
+                <span className={`badge ${er.is_complete ? 'badge-green' : 'badge-amber'}`}>
+                  {er.is_complete ? 'Montaj %100 Kilitli' : `İlerleme %${er.progress_pct}`}
+                </span>
+              </div>
+              <div className="progress-track mini">
+                <div className="progress-fill" style={{ width: `${er.progress_pct}%` }} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+              {(er.steps || []).map((st, idx) => {
+                const isNext = !st.done && er.next_sub?.key === st.key;
+                const stepTon = ((Number(lp.spec?.steel_kg || 0) / 1000) * (st.weight_pct / 100)).toLocaleString('tr-TR', {
+                  maximumFractionDigits: 3,
+                });
+                return (
+                  <div
+                    key={st.key}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: `1px solid ${st.done ? '#16a34a' : isNext ? 'var(--accent)' : 'var(--border)'}`,
+                      background: st.done ? 'rgba(22,163,74,0.06)' : 'var(--soft-bg)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div>
+                        <strong>
+                          {idx + 1}. {st.label} (%{st.weight_pct})
+                        </strong>
+                        <div className="muted" style={{ fontSize: 11.5 }}>{st.desc}</div>
+                      </div>
+                      <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                        <div>{stepTon} ton</div>
+                        <div className="muted">{Number(st.amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</div>
+                      </div>
+                    </div>
+                    {st.done && st.lock && (
+                      <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+                        Kilitli · <strong>{st.lock.locked_by_name}</strong> ·{' '}
+                        {new Date(st.lock.locked_at).toLocaleString('tr-TR')}
+                        {st.lock.note ? ` · Not: ${st.lock.note}` : ''}
+                      </div>
+                    )}
+                    {isNext && (
+                      <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <input
+                          style={{ flex: 1, minWidth: 180 }}
+                          value={erectionNote}
+                          onChange={(e) => setErectionNote(e.target.value)}
+                          placeholder="Ekip / vinç / tork anahtarı notu (opsiyonel)…"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-accent"
+                          disabled={!lp.can_advance || advancingIdx === lp.idx}
+                          onClick={() => advancePoleStage(lp, erectionNote)}
+                        >
+                          {advancingIdx === lp.idx ? 'Kilitleniyor…' : `Adım ${idx + 1} Kilitle`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {!lp.can_advance && lp.next_stage === 'erection' && lp.block_reason && (
+              <div className="form-error" style={{ marginBottom: 10, fontSize: 12 }}>
+                {lp.block_reason}
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setErectionModalIdx(null)}>
+                Kapat
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {!data && !busy && (
         <div className="empty">Bu projede gösterilecek veri yok.</div>

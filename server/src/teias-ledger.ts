@@ -30,6 +30,89 @@ export const STAGE_LABELS_TR: Record<LedgerStage, string> = {
   completed: 'Tamamlandı / Kabul',
 };
 
+export interface ErectionSubStageDef {
+  key: 'erection_delivery' | 'erection_legs' | 'erection_body' | 'erection_arms' | 'erection_torque';
+  label: string;
+  weight_pct: number;
+  desc: string;
+}
+
+export const ERECTION_SUB_STAGES: readonly ErectionSubStageDef[] = [
+  {
+    key: 'erection_delivery',
+    label: 'Sevkiyat & Tasnif',
+    weight_pct: 10,
+    desc: 'Direk profilleri ve cıvata sandıkları direk dibine indirildi, eksik/hasar kontrolü yapıldı.',
+  },
+  {
+    key: 'erection_legs',
+    label: 'Ayak & Alt Gövde',
+    weight_pct: 25,
+    desc: 'Stub bağlantısı, 4 ayak (A/B/C/D) ve alt kafes panelleri kuruldu.',
+  },
+  {
+    key: 'erection_body',
+    label: 'Orta & Üst Gövde',
+    weight_pct: 30,
+    desc: 'Ana gövde ve gövde uzatmaları (+0..+27 m) dikildi.',
+  },
+  {
+    key: 'erection_arms',
+    label: 'Konsol & Tepe',
+    weight_pct: 20,
+    desc: 'Faz konsolları, çevirme/transpozisyon konsolları ve koruma teli tepesi takıldı.',
+  },
+  {
+    key: 'erection_torque',
+    label: 'Torklama & Son Kontrol',
+    weight_pct: 15,
+    desc: 'Cıvata torklama, somun zımbalama, şakül kontrolü, numara/tehlike levhaları tamamlandı.',
+  },
+] as const;
+
+export type ErectionSubStageKey = ErectionSubStageDef['key'];
+
+export function getStageLabelTr(stage: string): string {
+  if (stage in STAGE_LABELS_TR) return STAGE_LABELS_TR[stage as LedgerStage];
+  const sub = ERECTION_SUB_STAGES.find((s) => s.key === stage);
+  return sub ? `Montaj · ${sub.label} (%${sub.weight_pct})` : stage;
+}
+
+/** Direğin 5 aşamalı montaj alt ilerlemesini ve sıradaki alt aşamayı hesaplar. */
+export function evaluateErectionSubProgress(activeLocks: Set<string>): {
+  completed_keys: ErectionSubStageKey[];
+  progress_pct: number;
+  next_sub: ErectionSubStageDef | null;
+  is_complete: boolean;
+} {
+  // Eski/tamamlanmış kayıtlarda ana 'erection' kilitliyse tüm 5 alt aşama tamam sayılır
+  if (activeLocks.has('erection')) {
+    return {
+      completed_keys: ERECTION_SUB_STAGES.map((s) => s.key),
+      progress_pct: 100,
+      next_sub: null,
+      is_complete: true,
+    };
+  }
+  const completed: ErectionSubStageKey[] = [];
+  let pct = 0;
+  let nextSub: ErectionSubStageDef | null = null;
+  for (const sub of ERECTION_SUB_STAGES) {
+    if (activeLocks.has(sub.key)) {
+      completed.push(sub.key);
+      pct += sub.weight_pct;
+    } else if (!nextSub) {
+      nextSub = sub;
+    }
+  }
+  return {
+    completed_keys: completed,
+    progress_pct: Math.min(100, pct),
+    next_sub: nextSub,
+    is_complete: completed.length === ERECTION_SUB_STAGES.length,
+  };
+}
+
 export interface PoleSpec {
   pole_idx: number;
   voltage_kv: string;
@@ -361,6 +444,35 @@ export function computeTeiasStageEntries(
   }
 
   return out;
+}
+
+/**
+ * Montaj alt aşaması (Sevkiyat %10, Ayak %25, Gövde %30, Konsol %20, Tork %15)
+ * kilitlendiğinde direğin TEİAŞ çelik ağırlığının ilgili yüzdesini günlük hakedişe hesaplar.
+ */
+export function computeErectionSubStageEntries(
+  spec: PoleSpec,
+  subKey: ErectionSubStageKey,
+  unitPrices: UnitPriceRow[]
+): ComputedLedgerLine[] {
+  const sub = ERECTION_SUB_STAGES.find((s) => s.key === subKey);
+  if (!sub) return [];
+  const ratio = sub.weight_pct / 100;
+  const fullLines = computeTeiasStageEntries(spec, 'erection', unitPrices);
+  return fullLines
+    .map((ln) => {
+      const qty = Math.round(ln.qty * ratio * 1000) / 1000;
+      if (qty <= 0) return null;
+      return {
+        poz_code: ln.poz_code,
+        item_name: `${ln.item_name} — ${sub.label} (%${sub.weight_pct})`,
+        unit: ln.unit,
+        qty,
+        unit_price: ln.unit_price,
+        total_amount: Math.round(qty * ln.unit_price * 100) / 100,
+      };
+    })
+    .filter((x): x is ComputedLedgerLine => x !== null);
 }
 
 /** Günlük defter satırı için değiştirilemezlik SHA-256 özeti üretir. */

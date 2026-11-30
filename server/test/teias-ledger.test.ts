@@ -3,8 +3,11 @@ import bcrypt from 'bcryptjs';
 import {
   buildDefaultPoleSpec,
   buildLedgerEntryHash,
+  computeErectionSubStageEntries,
   computeTeiasStageEntries,
   DEFAULT_TEIAS_UNIT_PRICES,
+  ERECTION_SUB_STAGES,
+  evaluateErectionSubProgress,
   evaluatePoleNextStage,
   verifyMasterKey,
 } from '../src/teias-ledger';
@@ -142,5 +145,47 @@ describe('TEİAŞ resmi 5 seri direk kataloğu & ağırlık hesabı', () => {
     expect(w).not.toBeNull();
     expect(w!.body_kg).toBe(89621);
     expect(w!.weak_soil_warning).toContain('zayıf zemin');
+  });
+});
+
+describe('5 alt aşamalı direk montajı ve oransal hakediş', () => {
+  it('sums all 5 erection sub-stage weights to 100% and proportional tonnage matches full erection', () => {
+    const totalPct = ERECTION_SUB_STAGES.reduce((s, x) => s + x.weight_pct, 0);
+    expect(totalPct).toBe(100);
+
+    const spec = buildDefaultPoleSpec({ idx: 2, name: 'D-2', tower_type: 'PE1+6' });
+    const full = computeTeiasStageEntries(spec, 'erection', DEFAULT_TEIAS_UNIT_PRICES)[0];
+    let sumQty = 0;
+    let sumAmt = 0;
+    for (const sub of ERECTION_SUB_STAGES) {
+      const lines = computeErectionSubStageEntries(spec, sub.key, DEFAULT_TEIAS_UNIT_PRICES);
+      expect(lines).toHaveLength(1);
+      expect(lines[0].item_name).toContain(sub.label);
+      sumQty += lines[0].qty;
+      sumAmt += lines[0].total_amount;
+    }
+    expect(Math.abs(sumQty - full.qty)).toBeLessThan(0.01);
+    expect(Math.abs(sumAmt - full.total_amount)).toBeLessThan(200);
+  });
+
+  it('tracks ordered progress 0 -> 10 -> 35 -> 65 -> 85 -> 100%', () => {
+    const locks = new Set<string>();
+    expect(evaluateErectionSubProgress(locks).progress_pct).toBe(0);
+    expect(evaluateErectionSubProgress(locks).next_sub?.key).toBe('erection_delivery');
+
+    locks.add('erection_delivery');
+    expect(evaluateErectionSubProgress(locks).progress_pct).toBe(10);
+    expect(evaluateErectionSubProgress(locks).next_sub?.key).toBe('erection_legs');
+
+    locks.add('erection_legs');
+    expect(evaluateErectionSubProgress(locks).progress_pct).toBe(35);
+
+    locks.add('erection_body');
+    locks.add('erection_arms');
+    locks.add('erection_torque');
+    const fin = evaluateErectionSubProgress(locks);
+    expect(fin.progress_pct).toBe(100);
+    expect(fin.is_complete).toBe(true);
+    expect(fin.next_sub).toBeNull();
   });
 });

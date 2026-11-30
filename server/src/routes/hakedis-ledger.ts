@@ -6,9 +6,13 @@ import { computePoleParcelBlockers, syncWorkGroupsFromSaha } from '../work-plan-
 import {
   buildDefaultPoleSpec,
   buildLedgerEntryHash,
+  computeErectionSubStageEntries,
   computeTeiasStageEntries,
   DEFAULT_TEIAS_UNIT_PRICES,
+  ERECTION_SUB_STAGES,
+  evaluateErectionSubProgress,
   evaluatePoleNextStage,
+  getStageLabelTr,
   LedgerStage,
   ORDERED_STAGES,
   PoleSpec,
@@ -302,7 +306,27 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
     });
     const locks = lockDetailsByPole.get(pidx) || [];
     const lastLock = locks.length > 0 ? locks[locks.length - 1] : null;
-    const nextPreview = check.nextStage ? computeTeiasStageEntries(p.spec, check.nextStage, prices) : [];
+    const poleLockSet = activeLocksByPole.get(pidx) || new Set<string>();
+    const erSub = evaluateErectionSubProgress(poleLockSet);
+    const lockByStage = new Map<string, any>(locks.map((l: any) => [l.stage, l]));
+    const erSteps = ERECTION_SUB_STAGES.map((s) => {
+      const lk = lockByStage.get(s.key) || (poleLockSet.has('erection') ? lockByStage.get('erection') : null);
+      const subLines = computeErectionSubStageEntries(p.spec, s.key, prices);
+      const subAmount = Math.round(subLines.reduce((acc, ln) => acc + ln.total_amount, 0) * 100) / 100;
+      return {
+        ...s,
+        done: erSub.completed_keys.includes(s.key),
+        lock: lk || null,
+        amount: subAmount,
+      };
+    });
+
+    const isErectionSubStep = check.nextStage === 'erection' && erSub.next_sub != null;
+    const nextPreview = isErectionSubStep
+      ? computeErectionSubStageEntries(p.spec, erSub.next_sub!.key, prices)
+      : check.nextStage
+        ? computeTeiasStageEntries(p.spec, check.nextStage, prices)
+        : [];
     const nextPreviewTotal = Math.round(nextPreview.reduce((s, l) => s + l.total_amount, 0) * 100) / 100;
 
     return {
@@ -312,18 +336,32 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
       locks,
       last_lock: lastLock,
       current_stage: lastLock ? lastLock.stage : 'none',
-      current_stage_label: lastLock ? STAGE_LABELS_TR[lastLock.stage as LedgerStage] || lastLock.stage : 'Başlanmadı',
+      current_stage_label: lastLock ? getStageLabelTr(lastLock.stage) : 'Başlanmadı',
       next_stage: check.nextStage,
-      next_stage_label: check.nextStage ? STAGE_LABELS_TR[check.nextStage] : null,
+      next_stage_label: isErectionSubStep
+        ? `Montaj · ${erSub.next_sub!.label} (%${erSub.next_sub!.weight_pct})`
+        : check.nextStage
+          ? STAGE_LABELS_TR[check.nextStage]
+          : null,
       can_advance: check.allowed,
       block_reason: check.blockReason || null,
       next_stage_preview: nextPreview,
       next_stage_amount: nextPreviewTotal,
+      erection_sub: {
+        ...erSub,
+        steps: erSteps,
+      },
       photo_count: photoCountByPole.get(pidx) || 0,
     };
   });
 
-  res.json({ project, stages: ORDERED_STAGES, stage_labels: STAGE_LABELS_TR, poles: items });
+  res.json({
+    project,
+    stages: ORDERED_STAGES,
+    stage_labels: STAGE_LABELS_TR,
+    erection_sub_stages: ERECTION_SUB_STAGES,
+    poles: items,
+  });
 });
 
 router.put('/:projectId/specs/:poleIdx', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
@@ -468,10 +506,19 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
     return res.status(409).json({ error: check.blockReason || 'Bu aşamaya geçiş kilitli.' });
   }
 
-  const stage = check.nextStage;
+  const mainStage = check.nextStage;
   const u = userRes.rows[0] || { id: req.user!.id, username: 'kullanici', display_name: '', role: req.user!.role };
   const lockerName = u.display_name || u.username;
-  const lines = computeTeiasStageEntries(targetPole.spec, stage, prices);
+
+  // Montaj aşamasındaysak 5 alt aşama (Sevkiyat %10 -> Ayak %25 -> Gövde %30 -> Konsol %20 -> Tork %15) üzerinden ilerle
+  const poleLockSet = activeLocksByPole.get(poleIdx) || new Set<string>();
+  const erSub = mainStage === 'erection' ? evaluateErectionSubProgress(poleLockSet) : null;
+  const subStep = erSub?.next_sub || null;
+  const stageToLock = subStep ? subStep.key : mainStage;
+  const isFinalErectionSub = subStep?.key === 'erection_torque';
+  const lines = subStep
+    ? computeErectionSubStageEntries(targetPole.spec, subStep.key, prices)
+    : computeTeiasStageEntries(targetPole.spec, mainStage, prices);
 
   const client = await pool.connect();
   try {
@@ -479,7 +526,7 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
     const lockIns = await client.query(
       `INSERT INTO pole_stage_locks (project_id, pole_idx, stage, work_date, locked_by, locked_by_name, locked_by_role, note)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [projectId, poleIdx, stage, workDate, u.id, lockerName, u.role, note]
+      [projectId, poleIdx, stageToLock, workDate, u.id, lockerName, u.role, note]
     );
     const lockId = lockIns.rows[0].id;
 
@@ -489,7 +536,7 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
         project_id: projectId,
         work_date: workDate,
         pole_idx: poleIdx,
-        stage,
+        stage: stageToLock,
         poz_code: ln.poz_code,
         qty: ln.qty,
         unit_price: ln.unit_price,
@@ -510,7 +557,7 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
           workDate,
           poleIdx,
           targetPole.name,
-          stage,
+          stageToLock,
           ln.poz_code,
           ln.item_name,
           ln.unit,
@@ -528,16 +575,29 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
       insertedLedger.push(r.rows[0]);
     }
 
-    await client.query(
-      `INSERT INTO pole_status (project_id, pole_idx, status, note, updated_by, updated_at)
-       VALUES ($1,$2,$3,$4,$5,now())
-       ON CONFLICT (project_id, pole_idx) DO UPDATE SET
-         status = EXCLUDED.status,
-         note = CASE WHEN EXCLUDED.note <> '' THEN EXCLUDED.note ELSE pole_status.note END,
-         updated_by = EXCLUDED.updated_by,
-         updated_at = now()`,
-      [projectId, poleIdx, stage, note, u.id]
-    );
+    // 5. alt aşama (Torklama & Son Kontrol) tamamlandığında ana 'erection' aşamasını da %100 kilitle
+    if (isFinalErectionSub) {
+      await client.query(
+        `INSERT INTO pole_stage_locks (project_id, pole_idx, stage, work_date, locked_by, locked_by_name, locked_by_role, note)
+         VALUES ($1,$2,'erection',$3,$4,$5,$6,$7)
+         ON CONFLICT DO NOTHING`,
+        [projectId, poleIdx, workDate, u.id, lockerName, u.role, note || '5/5 montaj alt aşaması tamamlandı']
+      );
+    }
+
+    // Ana pole_status'u güncelle (ara montaj alt aşamalarında foundation kalır, 5/5 bitince erection olur)
+    if (!subStep || isFinalErectionSub) {
+      await client.query(
+        `INSERT INTO pole_status (project_id, pole_idx, status, note, updated_by, updated_at)
+         VALUES ($1,$2,$3,$4,$5,now())
+         ON CONFLICT (project_id, pole_idx) DO UPDATE SET
+           status = EXCLUDED.status,
+           note = CASE WHEN EXCLUDED.note <> '' THEN EXCLUDED.note ELSE pole_status.note END,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = now()`,
+        [projectId, poleIdx, mainStage, note, u.id]
+      );
+    }
 
     await client.query('COMMIT');
     await syncWorkGroupsFromSaha(projectId, true).catch(() => {});
@@ -545,8 +605,9 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
     const dayTotal = Math.round(insertedLedger.reduce((s, r) => s + Number(r.total_amount || 0), 0) * 100) / 100;
     res.status(201).json({
       lock: lockIns.rows[0],
-      stage,
-      stage_label: STAGE_LABELS_TR[stage],
+      stage: stageToLock,
+      stage_label: getStageLabelTr(stageToLock),
+      erection_completed: isFinalErectionSub,
       ledger_entries: insertedLedger,
       added_amount: dayTotal,
     });
@@ -623,7 +684,7 @@ router.get('/:projectId/daily', async (req: Request, res: Response) => {
       qty: Number(r.qty || 0),
       unit_price: Number(r.unit_price || 0),
       total_amount: amt,
-      stage_label: STAGE_LABELS_TR[r.stage as LedgerStage] || r.stage,
+      stage_label: getStageLabelTr(r.stage),
       evidence_photo_count: photoMap.get(`${r.pole_idx}:${r.stage}`) || 0,
     });
   }
@@ -712,7 +773,13 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
       return res.status(400).json({ error: 'Bu direkte geri alınacak kilitli aşama yok.' });
     }
     const latestLock = activeRes.rows[0];
-    const prevLock = activeRes.rows[1] || null;
+    const alsoRevertTorque =
+      latestLock.stage === 'erection' && activeRes.rows[1]?.stage === 'erection_torque'
+        ? activeRes.rows[1]
+        : null;
+    const idsToRevert = alsoRevertTorque ? [latestLock.id, alsoRevertTorque.id] : [latestLock.id];
+    const remainingLocks = activeRes.rows.filter((r: any) => !idsToRevert.includes(r.id));
+    const lastMainLock = remainingLocks.find((r: any) => (ORDERED_STAGES as readonly string[]).includes(r.stage)) || null;
 
     const client = await pool.connect();
     try {
@@ -720,14 +787,14 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
       await client.query(
         `UPDATE pole_stage_locks
          SET is_active = false, reverted_by = $1, reverted_by_name = $2, reverted_at = now(), revert_reason = $3
-         WHERE id = $4`,
-        [user.id, actorName, reason, latestLock.id]
+         WHERE id = ANY($4::int[])`,
+        [user.id, actorName, reason, idsToRevert]
       );
 
       // İlgili kilide bağlı günlük hakediş satırları için SİLMEDEN eksi (reversal) fişi kes
       const origLines = await client.query(
-        `SELECT * FROM daily_hakedis_ledger WHERE ref_lock_id = $1 AND entry_type = 'normal'`,
-        [latestLock.id]
+        `SELECT * FROM daily_hakedis_ledger WHERE ref_lock_id = ANY($1::int[]) AND entry_type = 'normal'`,
+        [idsToRevert]
       );
       const revDate = todayIso();
       for (const ol of origLines.rows) {
@@ -775,7 +842,7 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
         );
       }
 
-      const newStatus = prevLock ? prevLock.stage : 'none';
+      const newStatus = lastMainLock ? lastMainLock.stage : 'none';
       await client.query(
         `INSERT INTO pole_status (project_id, pole_idx, status, note, updated_by, updated_at)
          VALUES ($1,$2,$3,$4,$5,now())
