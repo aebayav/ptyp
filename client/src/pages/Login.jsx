@@ -118,13 +118,17 @@ export default function Login() {
                   flexDirection: 'column',
                   alignItems: 'flex-start',
                   textAlign: 'left',
-                  padding: '8px 10px',
+                  padding: '9px 11px',
+                  width: '100%',
                   height: 'auto',
-                  gap: 2,
+                  whiteSpace: 'normal',
+                  overflowWrap: 'break-word',
+                  lineHeight: 1.35,
+                  gap: 3,
                 }}
               >
-                <span style={{ fontWeight: 600, fontSize: 13 }}>{acc.label}</span>
-                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 400 }}>{acc.desc}</span>
+                <span style={{ fontWeight: 600, fontSize: 13, width: '100%' }}>{acc.label}</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 400, width: '100%' }}>{acc.desc}</span>
               </button>
             ))}
           </div>
