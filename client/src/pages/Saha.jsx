@@ -107,6 +107,7 @@ export default function Saha() {
   // Fotoğraf & Kanıt Karnesi İnceleme Modalı
   const [inspectPhoto, setInspectPhoto] = useState(null); // { photo, pole }
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState(null);
   const [vlmBusy, setVlmBusy] = useState(false);
   const [reviewNoteInput, setReviewNoteInput] = useState('');
 
@@ -706,6 +707,7 @@ export default function Saha() {
 
   async function handleReviewPhoto(photoId, action) {
     setReviewBusy(true);
+    setReviewError(null);
     try {
       await api.put(`/api/saha/photos/${photoId}/review`, {
         action,
@@ -720,6 +722,7 @@ export default function Saha() {
         text: action === 'approve' ? 'Fotoğraf onaylandı ve Hakediş Havuzuna eklendi.' : 'Fotoğraf reddedildi.',
       });
     } catch (e) {
+      setReviewError(e.message || 'İşlem başarısız oldu.');
       setMsg({ type: 'err', text: e.message });
     } finally {
       setReviewBusy(false);
@@ -1174,6 +1177,12 @@ export default function Saha() {
                         <div className="pole-photos">
                           {p.photos.map((ph) => {
                             const dbadge = DECISION_BADGE[ph.decision_status] || DECISION_BADGE.auto_approved;
+                            const isRej = ph.decision_status === 'rejected' || ph.decision_status === 'manual_rejected';
+                            const shortLbl = isRej
+                              ? 'Red'
+                              : ph.decision_status === 'needs_review'
+                                ? 'İncele'
+                                : 'Onay';
                             return (
                               <span
                                 key={ph.id}
@@ -1182,21 +1191,40 @@ export default function Saha() {
                                   border: `2px solid ${dbadge.color}`,
                                   borderRadius: 6,
                                   overflow: 'hidden',
+                                  opacity: isRej ? 0.72 : 1,
                                 }}
                               >
                                 <PhotoImg
                                   url={ph.url}
                                   onClick={() => {
+                                    setReviewError(null);
                                     setInspectPhoto({ photo: ph, pole: p });
                                     setReviewNoteInput(ph.review_note || '');
                                   }}
                                 />
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    background: dbadge.color,
+                                    color: '#fff',
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    textAlign: 'center',
+                                    padding: '1px 3px',
+                                    pointerEvents: 'none',
+                                  }}
+                                >
+                                  {shortLbl}
+                                </span>
                                 <button
                                   className="photo-del"
-                                  title="Sil"
+                                  title="Fotoğrafı Sil"
                                   onClick={() => deletePhoto(ph.id)}
                                 >
-                                  
+                                  ×
                                 </button>
                               </span>
                             );
@@ -1700,7 +1728,7 @@ export default function Saha() {
                           cursor: 'pointer',
                         }}
                       >
-                        
+                        ×
                       </button>
                     </div>
                   ))}
@@ -1898,8 +1926,24 @@ export default function Saha() {
               )}
             </div>
 
+            {inspectPhoto.photo.review_note && (
+              <div
+                style={{
+                  marginBottom: 10,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  background: 'var(--soft-bg)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12.5,
+                }}
+              >
+                <strong>İnceleme notu:</strong> {inspectPhoto.photo.review_note}
+              </div>
+            )}
+
             {isOwner && (
               <div style={{ borderTop: '1px solid var(--border, #dbe2ea)', paddingTop: 10, marginTop: 10 }}>
+                {reviewError && <div className="form-error" style={{ marginBottom: 8 }}>{reviewError}</div>}
                 <div className="field">
                   <label>İnceleme Notu</label>
                   <input
@@ -1908,23 +1952,33 @@ export default function Saha() {
                     placeholder="Onay veya red gerekçesi…"
                   />
                 </div>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="btn btn-danger"
+                    className="btn btn-sm"
                     disabled={reviewBusy}
-                    onClick={() => handleReviewPhoto(inspectPhoto.photo.id, 'reject')}
+                    onClick={() => deletePhoto(inspectPhoto.photo.id)}
                   >
-                    Reddet
+                    Fotoğrafı Sil
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-success"
-                    disabled={reviewBusy}
-                    onClick={() => handleReviewPhoto(inspectPhoto.photo.id, 'approve')}
-                  >
-                    Onayla
-                  </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={reviewBusy}
+                      onClick={() => handleReviewPhoto(inspectPhoto.photo.id, 'reject')}
+                    >
+                      {reviewBusy ? 'İşleniyor…' : 'Reddet'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      disabled={reviewBusy}
+                      onClick={() => handleReviewPhoto(inspectPhoto.photo.id, 'approve')}
+                    >
+                      {reviewBusy ? 'İşleniyor…' : 'Onayla'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
