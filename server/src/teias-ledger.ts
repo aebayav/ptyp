@@ -1,0 +1,381 @@
+/**
+ * TEİAŞ Detaylı Direk Tertibatı, Kilitli Aşama Motoru ve
+ * Değiştirilemez Günlük Hakediş Defteri (Append-Only Ledger)
+ */
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { normalizeExpectedFunction, normalizeExpectedStructure } from './pole-verifier';
+
+export const ORDERED_STAGES = [
+  'excavation',
+  'foundation',
+  'erection',
+  'fittings',
+  'stringing',
+  'completed',
+] as const;
+
+export type LedgerStage = (typeof ORDERED_STAGES)[number];
+
+export const STAGE_LABELS_TR: Record<LedgerStage, string> = {
+  excavation: 'Kazı',
+  foundation: 'Temel Betonu',
+  erection: 'Direk Montajı',
+  fittings: 'İzolatör / Hırdavat',
+  stringing: 'Tel Çekimi',
+  completed: 'Tamamlandı / Kabul',
+};
+
+export interface PoleSpec {
+  pole_idx: number;
+  voltage_kv: string;
+  circuit_type: 'tek_devre' | 'cift_devre';
+  structure_type: string;
+  tower_type: string;
+  pole_function: string;
+  body_ext_m: number;
+  leg_ext: string;
+  soil_class: 'toprak' | 'kusku' | 'kaya' | 'bataklik';
+  foundation_type: 'pabuclu' | 'blok_beton' | 'kazikli' | 'ankrajli';
+  excavation_m3: number;
+  concrete_m3: number;
+  rebar_kg: number;
+  steel_kg: number;
+  insulator_type: string;
+  insulator_arrangement: 'tek_aski' | 'cift_aski' | 'tek_gergi' | 'cift_gergi';
+  insulator_count: number;
+  hardware_set: string;
+  has_jumper: boolean;
+  conductor_type: string;
+  bundle_count: number;
+  opgw_type: string;
+  span_m: number;
+  grounding_type: string;
+  accessories: string;
+}
+
+export interface UnitPriceRow {
+  poz_code: string;
+  stage: LedgerStage;
+  item_name: string;
+  unit: string;
+  unit_price: number;
+  notes?: string;
+}
+
+export const DEFAULT_TEIAS_UNIT_PRICES: UnitPriceRow[] = [
+  { poz_code: 'TEIAS-KAZI-TOP', stage: 'excavation', item_name: 'Direk Temel Kazısı (Toprak Zemin)', unit: 'm³', unit_price: 680, notes: 'TEİAŞ toprak zemin temel kazısı' },
+  { poz_code: 'TEIAS-KAZI-KUS', stage: 'excavation', item_name: 'Direk Temel Kazısı (Küskü / Yarı Kaya)', unit: 'm³', unit_price: 940, notes: 'TEİAŞ küskü/yarı kaya temel kazısı' },
+  { poz_code: 'TEIAS-KAZI-KAY', stage: 'excavation', item_name: 'Direk Temel Kazısı (Kaya Zemin — Kırıcılı)', unit: 'm³', unit_price: 1480, notes: 'Hidrolik kırıcı dahil kaya kazısı' },
+  { poz_code: 'TEIAS-KAZI-BAT', stage: 'excavation', item_name: 'Direk Temel Kazısı (Su / Bataklık İksalı)', unit: 'm³', unit_price: 1850, notes: 'Su tahliyesi ve iksa dahil' },
+  { poz_code: 'TEIAS-TEMEL-BET', stage: 'foundation', item_name: 'C25/30 Sülfata Dayanıklı Temel Betonu (Kalıp Dahil)', unit: 'm³', unit_price: 5400, notes: 'Mikser + vibrasyon + kür' },
+  { poz_code: 'TEIAS-TEMEL-DEM', stage: 'foundation', item_name: 'S420 Nervürlü Temel Demiri ve Ankraj Montajı', unit: 'ton', unit_price: 36500, notes: 'Kesim, büküm ve bağlama dahil' },
+  { poz_code: 'TEIAS-DIREK-154', stage: 'erection', item_name: '154 kV Galvanizli Kafes Çelik Direk Temini ve Montajı', unit: 'ton', unit_price: 84500, notes: 'Sıcak daldırma galvaniz + cıvata torklu montaj' },
+  { poz_code: 'TEIAS-DIREK-380', stage: 'erection', item_name: '380 kV Galvanizli Kafes Çelik Direk Temini ve Montajı', unit: 'ton', unit_price: 92000, notes: '380 kV ağır seri direk montajı' },
+  { poz_code: 'TEIAS-DIREK-BET', stage: 'erection', item_name: 'Beton / Poligonal Çelik Direk Dikimi ve Montajı', unit: 'adet', unit_price: 78000, notes: 'Vinçli dikim + travers montajı' },
+  { poz_code: 'TEIAS-IZOL-ASKI', stage: 'fittings', item_name: 'Askı İzolatör Zinciri ve Hırdavat Takımı Montajı', unit: 'takım', unit_price: 14200, notes: 'Cam/kompozit askı + damper' },
+  { poz_code: 'TEIAS-IZOL-GERGI', stage: 'fittings', item_name: 'Gergi İzolatör Zinciri, Hırdavat ve Jumper Montajı', unit: 'takım', unit_price: 22800, notes: 'Çift gergi + ark boynuzu + atlama teli' },
+  { poz_code: 'TEIAS-TOPRAK', stage: 'fittings', item_name: 'Direk Topraklama ve İkaz Aksesuarları Tertibatı', unit: 'adet', unit_price: 9500, notes: 'Kazık/şerit topraklama + levha/kuşkonmaz' },
+  { poz_code: 'TEIAS-TEL-ILETKEN', stage: 'stringing', item_name: 'Faz İletkeni Çekimi, Sehim Ayarı ve Klemensleme', unit: 'km', unit_price: 245000, notes: 'Tek faz 1 km iletken çekimi (faz × demet çarpılır)' },
+  { poz_code: 'TEIAS-TEL-OPGW', stage: 'stringing', item_name: 'OPGW / Koruma Teli Çekimi ve Ek Kutusu Montajı', unit: 'km', unit_price: 165000, notes: 'Fiber optik koruma teli çekimi' },
+  { poz_code: 'TEIAS-TEST-KABUL', stage: 'completed', item_name: 'Direk Son Kontrol, Topraklama Ölçümü ve Geçici Kabul Hazırlığı', unit: 'direk', unit_price: 12000, notes: 'Tork + topraklama direnci + son tutanak' },
+];
+
+function isTensionFunction(fn: string): boolean {
+  return fn === 'durdurucu' || fn === 'kose_durdurucu' || fn === 'nihayet';
+}
+
+/** DTL ve direk kaydından akıllı TEİAŞ tertibat varsayılanları üretir. */
+export function buildDefaultPoleSpec(
+  pole: { idx: number; name: string; meta?: any; tower_type?: string },
+  dtlRow?: any | null,
+  projectCapacity = ''
+): PoleSpec {
+  const towerType = String(dtlRow?.tower_type || pole.tower_type || pole.meta?.tower_type || 'PA+3').trim();
+  const rawFunc = String(dtlRow?.function || pole.meta?.pole_function || pole.meta?.function || '').trim();
+  const fn = normalizeExpectedFunction(rawFunc, towerType, pole.name);
+  const struct = normalizeExpectedStructure(towerType, pole.name);
+  const is380 = /380/.test(projectCapacity) || /^3[A-Z]/i.test(towerType);
+  const isDoubleCircuit = /çift|cift|2f|2a|2b|2c/i.test(`${projectCapacity} ${towerType}`);
+  const isTension = isTensionFunction(fn);
+
+  const extMatch = towerType.match(/\+(\d+(?:\.\d+)?)/);
+  const bodyExt = Number(dtlRow?.body_ext_m ?? pole.meta?.body_ext_m ?? (extMatch ? extMatch[1] : 0)) || 0;
+  const spanM = Number(dtlRow?.span_m ?? pole.meta?.span_m ?? 320) || 320;
+
+  const dtlWeight = Number(dtlRow?.total_weight_kg ?? dtlRow?.weight_kg ?? pole.meta?.weight_kg ?? 0) || 0;
+  const baseSteel = is380
+    ? isTension ? 21500 : 14800
+    : isTension ? 14200 : 9800;
+  const steelKg = dtlWeight > 100 ? dtlWeight : Math.round(baseSteel + bodyExt * 420);
+
+  const dtlConcrete = Number(dtlRow?.concrete_m3 ?? pole.meta?.concrete_m3 ?? 0) || 0;
+  const concreteM3 = dtlConcrete > 0 ? dtlConcrete : isTension ? (is380 ? 58 : 42) : (is380 ? 36 : 26);
+  const excavationM3 = Math.round(concreteM3 * 3.4 * 10) / 10;
+  const rebarKg = Math.round(concreteM3 * 105);
+
+  const phaseCount = isDoubleCircuit ? 6 : 3;
+  const insulatorCount = isTension ? phaseCount * 2 : phaseCount;
+
+  return {
+    pole_idx: pole.idx,
+    voltage_kv: is380 ? '380 kV' : '154 kV',
+    circuit_type: isDoubleCircuit ? 'cift_devre' : 'tek_devre',
+    structure_type: struct === 'unknown' ? 'lattice_steel' : struct,
+    tower_type: towerType,
+    pole_function: fn === 'unknown' ? 'tasiyici' : fn,
+    body_ext_m: bodyExt,
+    leg_ext: 'A:0 / B:0 / C:0 / D:0',
+    soil_class: 'toprak',
+    foundation_type: isTension ? 'blok_beton' : 'pabuclu',
+    excavation_m3: excavationM3,
+    concrete_m3: concreteM3,
+    rebar_kg: rebarKg,
+    steel_kg: steelKg,
+    insulator_type: is380 ? 'cam_u210' : 'cam_u160',
+    insulator_arrangement: isTension ? 'cift_gergi' : 'tek_aski',
+    insulator_count: insulatorCount,
+    hardware_set: isTension
+      ? `${is380 ? '380 kV' : '154 kV'} Çift Gergi + Damper + Ark Boynuzu`
+      : `${is380 ? '380 kV' : '154 kV'} Askı Takımı + Damper`,
+    has_jumper: isTension,
+    conductor_type: is380 ? '954 MCM Cardinal (3x Demet)' : '1272 MCM Pheasant',
+    bundle_count: is380 ? 3 : 1,
+    opgw_type: '24 Core OPGW',
+    span_m: spanM,
+    grounding_type: 'kazikli',
+    accessories: 'Numara Levhası, Tehlike Levhası, Tırmanma Engelleyici',
+  };
+}
+
+export interface StageTransitionCheck {
+  allowed: boolean;
+  nextStage: LedgerStage | null;
+  blockReason?: string;
+}
+
+/**
+ * Bir direğin bir sonraki kademeye geçip geçemeyeceğini doğrular:
+ *  1) Dikey kademe sırası zorunludur (Kazı -> Temel -> Montaj -> Hırdavat -> Tel Çekimi -> Tamamlandı).
+ *  2) İzinsiz parsel varsa Kazı kilitlidir.
+ *  3) Önceki direk bağımlılığı:
+ *     - Temel / Montaj için önceki direk en azından bir önceki kademede olmalı (veya tamamlanmış).
+ *     - Tel Çekimi için aynı gergi kantonundaki (Durdurucu/Köşe/Nihayet arası) TÜM direklerin
+ *       Montaj + Hırdavat aşamaları kilitlenmiş olmalıdır.
+ */
+export function evaluatePoleNextStage(params: {
+  poleIdx: number;
+  allPoles: { idx: number; name: string; pole_function?: string }[];
+  activeLocksByPole: Map<number, Set<string>>;
+  blockedByParcel?: boolean;
+  parcelNote?: string;
+}): StageTransitionCheck {
+  const { poleIdx, allPoles, activeLocksByPole, blockedByParcel = false, parcelNote = '' } = params;
+  const myLocks = activeLocksByPole.get(poleIdx) || new Set<string>();
+
+  // Sıradaki henüz kilitlenmemiş ilk aşamayı bul
+  let nextStage: LedgerStage | null = null;
+  for (const st of ORDERED_STAGES) {
+    if (!myLocks.has(st)) {
+      nextStage = st;
+      break;
+    }
+  }
+  if (!nextStage) {
+    return { allowed: false, nextStage: null, blockReason: 'Tüm aşamalar tamamlandı ve kilitlendi.' };
+  }
+
+  // 1. Dikey kademe kontrolü (tüm önceki aşamalar kilitli olmalı)
+  const nextIdx = ORDERED_STAGES.indexOf(nextStage);
+  for (let i = 0; i < nextIdx; i++) {
+    const prevSt = ORDERED_STAGES[i];
+    if (!myLocks.has(prevSt)) {
+      return {
+        allowed: false,
+        nextStage,
+        blockReason: `Önce "${STAGE_LABELS_TR[prevSt]}" aşaması kilitlenmelidir.`,
+      };
+    }
+  }
+
+  // 2. İzinsiz parsel engeli (Kazı aşamasında)
+  if (nextStage === 'excavation' && blockedByParcel) {
+    return {
+      allowed: false,
+      nextStage,
+      blockReason: `Kamulaştırma/parsel izni olmadan kazı açılamaz${parcelNote ? ` (${parcelNote})` : ''}.`,
+    };
+  }
+
+  const sortedPoles = [...allPoles].sort((a, b) => a.idx - b.idx);
+  const pos = sortedPoles.findIndex((p) => p.idx === poleIdx);
+
+  // 3. Önceki direk gidişatı kuralı (Temel ve Montajda önceki direk en az Kazı/Temel aşamasını geçmiş olmalı)
+  if (pos > 0 && (nextStage === 'erection' || nextStage === 'fittings')) {
+    const prevPole = sortedPoles[pos - 1];
+    const prevLocks = activeLocksByPole.get(prevPole.idx) || new Set<string>();
+    const reqPrevStage: LedgerStage = nextStage === 'erection' ? 'foundation' : 'erection';
+    if (!prevLocks.has(reqPrevStage)) {
+      return {
+        allowed: false,
+        nextStage,
+        blockReason: `Önceki direk (${prevPole.name}) henüz "${STAGE_LABELS_TR[reqPrevStage]}" aşamasını tamamlamadı.`,
+      };
+    }
+  }
+
+  // 4. Tel Çekimi için Kanton Kilidi: bu direğin içinde olduğu gergi kantonundaki
+  //    (Durdurucu / Köşe Durdurucu / Nihayet arası) TÜM direklerin Hırdavat aşaması kilitli olmalı.
+  if (nextStage === 'stringing' && pos >= 0) {
+    let startPos = pos;
+    while (startPos > 0) {
+      const fn = sortedPoles[startPos].pole_function || 'tasiyici';
+      if (startPos !== pos && isTensionFunction(fn)) break;
+      startPos--;
+    }
+    let endPos = pos;
+    while (endPos < sortedPoles.length - 1) {
+      const fn = sortedPoles[endPos].pole_function || 'tasiyici';
+      if (endPos !== pos && isTensionFunction(fn)) break;
+      endPos++;
+    }
+    const missing: string[] = [];
+    for (let i = startPos; i <= endPos; i++) {
+      const p = sortedPoles[i];
+      const pLocks = activeLocksByPole.get(p.idx) || new Set<string>();
+      if (!pLocks.has('fittings')) missing.push(p.name);
+    }
+    if (missing.length > 0) {
+      const sample = missing.slice(0, 4).join(', ') + (missing.length > 4 ? ` (+${missing.length - 4})` : '');
+      return {
+        allowed: false,
+        nextStage,
+        blockReason: `Tel çekimi için kantondaki tüm direklerin İzolatör/Hırdavat aşaması tamamlanmalı (eksik: ${sample}).`,
+      };
+    }
+  }
+
+  return { allowed: true, nextStage };
+}
+
+export interface ComputedLedgerLine {
+  poz_code: string;
+  item_name: string;
+  unit: string;
+  qty: number;
+  unit_price: number;
+  total_amount: number;
+}
+
+/**
+ * Bir direğin TEİAŞ tertibatına ve proje birim fiyat cetveline göre
+ * ilgili aşamanın günlük hakediş kalemlerini hesaplar.
+ */
+export function computeTeiasStageEntries(
+  spec: PoleSpec,
+  stage: LedgerStage,
+  unitPrices: UnitPriceRow[]
+): ComputedLedgerLine[] {
+  const byPoz = new Map<string, UnitPriceRow>();
+  for (const p of DEFAULT_TEIAS_UNIT_PRICES) byPoz.set(p.poz_code, p);
+  for (const p of unitPrices) byPoz.set(p.poz_code, p);
+
+  const line = (pozCode: string, qty: number): ComputedLedgerLine | null => {
+    const cleanQty = Math.round(qty * 1000) / 1000;
+    if (cleanQty <= 0) return null;
+    const row = byPoz.get(pozCode);
+    if (!row) return null;
+    const up = Number(row.unit_price || 0);
+    return {
+      poz_code: row.poz_code,
+      item_name: row.item_name,
+      unit: row.unit,
+      qty: cleanQty,
+      unit_price: up,
+      total_amount: Math.round(cleanQty * up * 100) / 100,
+    };
+  };
+
+  const out: ComputedLedgerLine[] = [];
+  const push = (l: ComputedLedgerLine | null) => {
+    if (l) out.push(l);
+  };
+
+  if (stage === 'excavation') {
+    const soilPoz =
+      spec.soil_class === 'kaya'
+        ? 'TEIAS-KAZI-KAY'
+        : spec.soil_class === 'kusku'
+          ? 'TEIAS-KAZI-KUS'
+          : spec.soil_class === 'bataklik'
+            ? 'TEIAS-KAZI-BAT'
+            : 'TEIAS-KAZI-TOP';
+    push(line(soilPoz, Number(spec.excavation_m3 || 0)));
+  } else if (stage === 'foundation') {
+    push(line('TEIAS-TEMEL-BET', Number(spec.concrete_m3 || 0)));
+    push(line('TEIAS-TEMEL-DEM', Number(spec.rebar_kg || 0) / 1000));
+  } else if (stage === 'erection') {
+    if (spec.structure_type === 'concrete' || spec.structure_type === 'monopole') {
+      push(line('TEIAS-DIREK-BET', 1));
+    } else {
+      const poz = /380/.test(spec.voltage_kv) ? 'TEIAS-DIREK-380' : 'TEIAS-DIREK-154';
+      push(line(poz, Number(spec.steel_kg || 0) / 1000));
+    }
+  } else if (stage === 'fittings') {
+    const isTension = spec.insulator_arrangement.includes('gergi') || isTensionFunction(spec.pole_function);
+    const poz = isTension ? 'TEIAS-IZOL-GERGI' : 'TEIAS-IZOL-ASKI';
+    push(line(poz, Math.max(1, Number(spec.insulator_count || 3))));
+    push(line('TEIAS-TOPRAK', 1));
+  } else if (stage === 'stringing') {
+    const spanKm = Math.max(0, Number(spec.span_m || 0)) / 1000;
+    const phases = spec.circuit_type === 'cift_devre' ? 6 : 3;
+    const bundle = Math.max(1, Number(spec.bundle_count || 1));
+    push(line('TEIAS-TEL-ILETKEN', spanKm * phases * bundle));
+    if (spec.opgw_type && spec.opgw_type.toLowerCase() !== 'yok') {
+      push(line('TEIAS-TEL-OPGW', spanKm));
+    }
+  } else if (stage === 'completed') {
+    push(line('TEIAS-TEST-KABUL', 1));
+  }
+
+  return out;
+}
+
+/** Günlük defter satırı için değiştirilemezlik SHA-256 özeti üretir. */
+export function buildLedgerEntryHash(payload: {
+  project_id: number;
+  work_date: string;
+  pole_idx: number;
+  stage: string;
+  poz_code: string;
+  qty: number;
+  unit_price: number;
+  total_amount: number;
+  entry_type: string;
+  locked_by: number | null;
+}): string {
+  const raw = JSON.stringify(payload);
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
+}
+
+/**
+ * Ana kullanıcı (owner) fail-safe Master Key doğrulaması.
+ * Kullanıcının DB'deki master_key_hash'ini veya ortam değişkenindeki PTYP_MASTER_KEY'i kontrol eder.
+ */
+export async function verifyMasterKey(
+  candidate: string,
+  userMasterKeyHash?: string | null
+): Promise<boolean> {
+  const clean = String(candidate || '').trim();
+  if (!clean) return false;
+  if (userMasterKeyHash && userMasterKeyHash.startsWith('$2')) {
+    return bcrypt.compare(clean, userMasterKeyHash);
+  }
+  const envKey = String(process.env.PTYP_MASTER_KEY || '').trim();
+  if (envKey) {
+    const a = Buffer.from(clean);
+    const b = Buffer.from(envKey);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  return false;
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, apiDownload, apiUrl, getToken } from '../api';
 import { fmtDate, fmtMoney, useProjects } from '../utils';
 import Modal from '../components/Modal';
+import DailyLedgerPanel from '../components/DailyLedgerPanel';
 
 const STATUS_META = {
   draft: { label: 'Taslak', cls: 'badge-gray' },
@@ -26,6 +27,7 @@ export default function ProgressPayments() {
   const [saving, setSaving] = useState(false);
   const [poolReadyCount, setPoolReadyCount] = useState(0);
   const [transferringPool, setTransferringPool] = useState(false);
+  const [viewTab, setViewTab] = useState('daily'); // 'daily' | 'monthly' | 'prices' | 'master'
 
   async function loadPayments() {
     if (projectId == null) {
@@ -281,7 +283,7 @@ export default function ProgressPayments() {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
         <span className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>Proje</span>
         <select value={projectId ?? ''} onChange={(e) => setProjectId(Number(e.target.value))}>
           {projects.map((p) => (
@@ -291,6 +293,34 @@ export default function ProgressPayments() {
           ))}
         </select>
       </div>
+
+      <div className="tabs" style={{ marginBottom: 14 }}>
+        <button className={viewTab === 'daily' ? 'active' : ''} onClick={() => setViewTab('daily')}>
+          Günlük Hakediş Defteri
+        </button>
+        <button className={viewTab === 'monthly' ? 'active' : ''} onClick={() => setViewTab('monthly')}>
+          Aylık Hakedişler ({payments.length})
+        </button>
+        <button className={viewTab === 'prices' ? 'active' : ''} onClick={() => setViewTab('prices')}>
+          TEİAŞ Birim Fiyatlar
+        </button>
+        <button className={viewTab === 'master' ? 'active' : ''} onClick={() => setViewTab('master')}>
+          Master Key &amp; Denetim
+        </button>
+      </div>
+
+      {viewTab !== 'monthly' ? (
+        <DailyLedgerPanel
+          projectId={projectId}
+          activeTab={viewTab}
+          onMonthlyGenerated={async (payment) => {
+            await loadPayments();
+            setSelPayment(payment);
+            setViewTab('monthly');
+          }}
+        />
+      ) : (
+      <>
 
       {error && (
         <div className="error-banner">
@@ -607,6 +637,8 @@ export default function ProgressPayments() {
             </div>
           </form>
         </Modal>
+      )}
+      </>
       )}
     </div>
   );

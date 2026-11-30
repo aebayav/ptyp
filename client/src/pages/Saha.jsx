@@ -119,6 +119,17 @@ export default function Saha() {
 
   // Malzeme Talepleri
   const [requests, setRequests] = useState([]);
+
+  // Kilitli Aşama, TEİAŞ Direk Tertibatı & Master Key Fail-Safe
+  const [ledgerPolesByIdx, setLedgerPolesByIdx] = useState({});
+  const [advancingIdx, setAdvancingIdx] = useState(null);
+  const [specModal, setSpecModal] = useState(null); // { pole, spec }
+  const [specSaving, setSpecSaving] = useState(false);
+  const [overrideModal, setOverrideModal] = useState(null); // { pole, lastLock }
+  const [overrideKey, setOverrideKey] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideBusy, setOverrideBusy] = useState(false);
+  const [overrideErr, setOverrideErr] = useState(null);
   const [reqForm, setReqForm] = useState({ item_name: '', qty: '1', unit: 'adet', pole_ref: '', needed_by: '', note: '' });
 
   const mapDivRef = useRef(null);
@@ -166,6 +177,86 @@ export default function Saha() {
     setOfflineQueue(list);
   }
 
+  async function loadLedgerPoles(pid = projectId) {
+    if (pid == null) return;
+    try {
+      const res = await api.get(`/api/ledger/${pid}/poles`);
+      const map = {};
+      for (const lp of res?.poles || []) {
+        map[Number(lp.idx)] = lp;
+      }
+      setLedgerPolesByIdx(map);
+    } catch {
+      /* çevrimdışıyken mevcut durum korunur */
+    }
+  }
+
+  async function advancePoleStage(lp) {
+    if (!lp || !lp.can_advance || !lp.next_stage) return;
+    const tl = Number(lp.next_stage_amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+    const ok = window.confirm(
+      `${lp.name} direğinde "${lp.next_stage_label}" aşaması kilitlenecek ve bugünün değiştirilemez hakediş defterine yaklaşık ${tl} TL olarak işlenecektir.\n\nOnaylıyor musunuz?`
+    );
+    if (!ok) return;
+    setAdvancingIdx(lp.idx);
+    try {
+      const res = await api.post(`/api/ledger/${projectId}/poles/${lp.idx}/advance`, {});
+      const added = Number(res?.added_amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+      await load();
+      setMsg({
+        type: 'ok',
+        text: `${lp.name} — "${res.stage_label}" kilitlendi ve bugünün hakediş defterine ${added} TL olarak yazıldı.`,
+      });
+    } catch (e) {
+      setMsg({ type: 'err', text: e.message || 'Aşama kilitlenemedi.' });
+    } finally {
+      setAdvancingIdx(null);
+    }
+  }
+
+  async function submitPoleSpec(e) {
+    e.preventDefault();
+    if (!specModal) return;
+    setSpecSaving(true);
+    try {
+      await api.put(`/api/ledger/${projectId}/specs/${specModal.pole.idx}`, specModal.spec);
+      setSpecModal(null);
+      await loadLedgerPoles();
+      setMsg({ type: 'ok', text: `${specModal.pole.name} TEİAŞ tertibat bilgileri kaydedildi.` });
+    } catch (err) {
+      setMsg({ type: 'err', text: err.message });
+    } finally {
+      setSpecSaving(false);
+    }
+  }
+
+  async function submitMasterOverride(e) {
+    e.preventDefault();
+    if (!overrideModal) return;
+    setOverrideBusy(true);
+    setOverrideErr(null);
+    try {
+      await api.post(`/api/ledger/${projectId}/master-override`, {
+        action: 'revert_stage',
+        pole_idx: overrideModal.pole.idx,
+        master_key: overrideKey,
+        reason: overrideReason,
+      });
+      setOverrideModal(null);
+      setOverrideKey('');
+      setOverrideReason('');
+      await load();
+      setMsg({
+        type: 'ok',
+        text: `${overrideModal.pole.name} son kilitli aşaması Master Key ile geri alındı ve deftere ters kayıt işlendi.`,
+      });
+    } catch (err) {
+      setOverrideErr(err.message || 'Master Key doğrulaması başarısız.');
+    } finally {
+      setOverrideBusy(false);
+    }
+  }
+
   async function load() {
     if (projectId == null) return;
     setBusy(true);
@@ -174,6 +265,7 @@ export default function Saha() {
       const d = await api.get(`/api/saha/${projectId}`);
       setData(d);
       await cacheProjectSahaData(projectId, d);
+      await loadLedgerPoles(projectId);
       if (focusIdx != null) setFilter('all');
     } catch (e) {
       // Şebeke yoksa IndexedDB önbelleğinden yükle
@@ -1120,9 +1212,12 @@ export default function Saha() {
               <div className="card" style={{ padding: '10px 14px' }}>
                 {filteredPoles.map((p) => {
                   const st = statuses[p.status] || statuses.none;
+                  const lp = ledgerPolesByIdx[Number(p.idx)];
                   const metaParts = [
-                    p.tower_type,
+                    lp?.spec?.voltage_kv || null,
+                    lp?.spec?.tower_type || p.tower_type,
                     p.pole_function,
+                    lp?.spec?.soil_class ? `Zemin: ${lp.spec.soil_class}` : null,
                     p.station_text ? `${p.station_text}` : null,
                   ].filter(Boolean);
                   return (
@@ -1131,6 +1226,12 @@ export default function Saha() {
                         <div className="pole-info">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <b style={{ fontSize: 14 }}>{p.name}</b>
+                            <span
+                              className="badge"
+                              style={{ background: st.color, color: '#fff', fontSize: 11 }}
+                            >
+                              {st.label}
+                            </span>
                             {metaParts.length > 0 && (
                               <span className="muted" style={{ fontSize: 12 }}>
                                 {metaParts.join(' · ')}
@@ -1145,6 +1246,23 @@ export default function Saha() {
                               </span>
                             )}
                           </div>
+                          {lp?.last_lock && (
+                            <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                              Kilitleyen: <strong>{lp.last_lock.locked_by_name}</strong> ·{' '}
+                              {new Date(lp.last_lock.locked_at).toLocaleString('tr-TR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          )}
+                          {lp && !lp.can_advance && lp.next_stage && lp.block_reason && (
+                            <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>
+                              Kilitli ({lp.next_stage_label}): {lp.block_reason}
+                            </div>
+                          )}
                           {p.note && (
                             <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                               {p.note}
@@ -1152,24 +1270,55 @@ export default function Saha() {
                           )}
                         </div>
 
-                        <div className="pole-actions">
-                          <select
-                            value={p.status}
-                            onChange={(e) => saveStatus(p.idx, e.target.value, p.note)}
-                            style={{ borderColor: st.color, color: st.color, fontWeight: 600 }}
-                          >
-                            {Object.entries(statuses).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="pole-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
+                          {lp?.next_stage ? (
+                            <button
+                              type="button"
+                              className={lp.can_advance ? 'btn btn-sm btn-accent' : 'btn btn-sm'}
+                              disabled={!lp.can_advance || advancingIdx === p.idx}
+                              title={lp.can_advance ? `${lp.next_stage_label} aşamasını kilitle ve günlük hakedişe işle` : lp.block_reason || 'Kilitli'}
+                              onClick={() => advancePoleStage(lp)}
+                            >
+                              {advancingIdx === p.idx
+                                ? 'Kilitleniyor…'
+                                : lp.can_advance
+                                  ? `${lp.next_stage_label} Kilitle`
+                                  : `${lp.next_stage_label} (Kilitli)`}
+                            </button>
+                          ) : (
+                            <span className="badge badge-green">Tüm Aşamalar Kilitli</span>
+                          )}
+                          {lp?.spec && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => setSpecModal({ pole: p, spec: { ...lp.spec } })}
+                            >
+                              Tertibat
+                            </button>
+                          )}
                           <button
+                            type="button"
                             className="btn btn-sm"
                             onClick={() => openCaptureModal(p)}
                           >
-                            {p.photos.length > 0 ? `Fotoğraf (${p.photos.length})` : 'Fotoğraf'}
+                            {p.photos.length > 0 ? `Kanıt (${p.photos.length})` : 'Kanıt Ekle'}
                           </button>
+                          {isOwner && lp?.last_lock && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              title="Ana kullanıcı fail-safe: Master Key ile son aşamayı geri al"
+                              onClick={() => {
+                                setOverrideErr(null);
+                                setOverrideKey('');
+                                setOverrideReason('');
+                                setOverrideModal({ pole: p, lastLock: lp.last_lock });
+                              }}
+                            >
+                              Master Key
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -2069,6 +2218,305 @@ export default function Saha() {
               )}
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* MODAL 4: DETAYLI TEİAŞ DİREK TERTİBATI */}
+      {specModal && (
+        <Modal
+          title={`TEİAŞ Direk Tertibatı — ${specModal.pole.name}`}
+          onClose={() => setSpecModal(null)}
+        >
+          <form onSubmit={submitPoleSpec}>
+            <div className="form-row">
+              <div className="field">
+                <label>Gerilim</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.voltage_kv}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, voltage_kv: e.target.value } }))}
+                >
+                  <option value="154 kV">154 kV</option>
+                  <option value="380 kV">380 kV</option>
+                  <option value="34.5 kV">34.5 kV</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Devre Tipi</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.circuit_type}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, circuit_type: e.target.value } }))}
+                >
+                  <option value="tek_devre">Tek Devre (3 Faz)</option>
+                  <option value="cift_devre">Çift Devre (6 Faz)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>Direk Tipi (PA/PB/KD/N/2FN…)</label>
+                <input
+                  disabled={!isOwner}
+                  value={specModal.spec.tower_type}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, tower_type: e.target.value } }))}
+                />
+              </div>
+              <div className="field">
+                <label>Direk Fonksiyonu</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.pole_function}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, pole_function: e.target.value } }))}
+                >
+                  <option value="tasiyici">Taşıyıcı</option>
+                  <option value="durdurucu">Durdurucu</option>
+                  <option value="kose_durdurucu">Köşe Durdurucu</option>
+                  <option value="nihayet">Nihayet</option>
+                  <option value="bransman">Branşman</option>
+                  <option value="portal">Portal</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>Gövde Yapısı</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.structure_type}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, structure_type: e.target.value } }))}
+                >
+                  <option value="lattice_steel">Kafes Çelik</option>
+                  <option value="concrete">Beton</option>
+                  <option value="monopole">Poligonal Çelik</option>
+                  <option value="portal">Portal</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Gövde Uzatması (m) / Bacaklar</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    step="0.5"
+                    style={{ width: 80 }}
+                    value={specModal.spec.body_ext_m}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, body_ext_m: Number(e.target.value) } }))}
+                  />
+                  <input
+                    disabled={!isOwner}
+                    value={specModal.spec.leg_ext}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, leg_ext: e.target.value } }))}
+                    placeholder="A:0 / B:+1.5 / C:0 / D:0"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>Zemin Sınıfı (Kazı Pozu)</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.soil_class}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, soil_class: e.target.value } }))}
+                >
+                  <option value="toprak">Toprak</option>
+                  <option value="kusku">Küskü / Yarı Kaya</option>
+                  <option value="kaya">Kaya (Kırıcılı)</option>
+                  <option value="bataklik">Su / Bataklık (İksalı)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Temel Tipi</label>
+                <select
+                  disabled={!isOwner}
+                  value={specModal.spec.foundation_type}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, foundation_type: e.target.value } }))}
+                >
+                  <option value="pabuclu">Pabuçlu / Izgara</option>
+                  <option value="blok_beton">Blok Beton</option>
+                  <option value="kazikli">Kazıklı / Fore Kazık</option>
+                  <option value="ankrajli">Kaya Ankrajlı</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>Kazı (m³) · Beton (m³)</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    step="0.1"
+                    value={specModal.spec.excavation_m3}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, excavation_m3: Number(e.target.value) } }))}
+                  />
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    step="0.1"
+                    value={specModal.spec.concrete_m3}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, concrete_m3: Number(e.target.value) } }))}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>Temel Demiri (kg) · Direk Çeliği (kg)</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    value={specModal.spec.rebar_kg}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, rebar_kg: Number(e.target.value) } }))}
+                  />
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    value={specModal.spec.steel_kg}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, steel_kg: Number(e.target.value) } }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>İzolatör Tertibatı &amp; Takım Adedi</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <select
+                    disabled={!isOwner}
+                    value={specModal.spec.insulator_arrangement}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, insulator_arrangement: e.target.value } }))}
+                  >
+                    <option value="tek_aski">Tek Askı</option>
+                    <option value="cift_aski">Çift Askı</option>
+                    <option value="tek_gergi">Tek Gergi</option>
+                    <option value="cift_gergi">Çift Gergi</option>
+                  </select>
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    style={{ width: 72 }}
+                    value={specModal.spec.insulator_count}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, insulator_count: Number(e.target.value) } }))}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>İletken &amp; Açıklık (m) &amp; Demet</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    disabled={!isOwner}
+                    value={specModal.spec.conductor_type}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, conductor_type: e.target.value } }))}
+                  />
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    style={{ width: 78 }}
+                    value={specModal.spec.span_m}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, span_m: Number(e.target.value) } }))}
+                    title="Açıklık (m)"
+                  />
+                  <input
+                    disabled={!isOwner}
+                    type="number"
+                    min={1}
+                    max={4}
+                    style={{ width: 54 }}
+                    value={specModal.spec.bundle_count}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, bundle_count: Number(e.target.value) } }))}
+                    title="Demet sayısı"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label>Hırdavat Takımı / OPGW</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    disabled={!isOwner}
+                    value={specModal.spec.hardware_set}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, hardware_set: e.target.value } }))}
+                  />
+                  <input
+                    disabled={!isOwner}
+                    style={{ width: 140 }}
+                    value={specModal.spec.opgw_type}
+                    onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, opgw_type: e.target.value } }))}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>Topraklama &amp; Aksesuarlar</label>
+                <input
+                  disabled={!isOwner}
+                  value={specModal.spec.accessories}
+                  onChange={(e) => setSpecModal((m) => ({ ...m, spec: { ...m.spec, accessories: e.target.value } }))}
+                  placeholder="İkaz Küresi, Kuşkonmaz, Levha…"
+                />
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setSpecModal(null)}>Kapat</button>
+              {isOwner && (
+                <button type="submit" className="btn btn-accent" disabled={specSaving}>
+                  {specSaving ? 'Kaydediliyor…' : 'Tertibatı Kaydet'}
+                </button>
+              )}
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* MODAL 5: ANA KULLANICI MASTER KEY FAIL-SAFE GERİ ALMA */}
+      {overrideModal && (
+        <Modal
+          title={`Master Key Müdahale — ${overrideModal.pole.name}`}
+          onClose={() => setOverrideModal(null)}
+        >
+          <form onSubmit={submitMasterOverride}>
+            <div className="notice-banner" style={{ marginBottom: 12, fontSize: 12.5 }}>
+              Son kilitli aşama (<strong>{overrideModal.lastLock.stage}</strong> · kilitleyen:{' '}
+              <strong>{overrideModal.lastLock.locked_by_name}</strong>) geri alınacak ve günlük hakediş
+              defterine silinmeden <strong>eksi ters kayıt</strong> işlenecektir.
+            </div>
+            {overrideErr && <div className="form-error">{overrideErr}</div>}
+            <div className="field">
+              <label>Master Key *</label>
+              <input
+                type="password"
+                value={overrideKey}
+                onChange={(e) => setOverrideKey(e.target.value)}
+                required
+                autoFocus
+                placeholder="Ana kullanıcı Master Key şifresi"
+              />
+            </div>
+            <div className="field">
+              <label>Müdahale Gerekçesi (Denetim izine yazılır) *</label>
+              <input
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                required
+                minLength={5}
+                placeholder="Örn: Yanlış direk işaretlendi, düzeltme kaydı açılıyor"
+              />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setOverrideModal(null)}>Vazgeç</button>
+              <button type="submit" className="btn btn-danger" disabled={overrideBusy}>
+                {overrideBusy ? 'İşleniyor…' : 'Master Key ile Geri Al'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 

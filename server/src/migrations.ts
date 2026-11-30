@@ -764,6 +764,132 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+
+  {
+    // TEİAŞ detaylı direk tertibatı, kilitli aşama takibi, değiştirilemez günlük
+    // hakediş defteri (append-only ledger) ve ana kullanıcı Master Key denetim izi.
+    id: 14,
+    name: 'teias-daily-hakedis-ledger',
+    up: async (c) => {
+      await c.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS master_key_hash TEXT NOT NULL DEFAULT '';
+
+        CREATE TABLE IF NOT EXISTS pole_specs (
+          id                    SERIAL PRIMARY KEY,
+          project_id            INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          pole_idx              INTEGER NOT NULL,
+          voltage_kv            TEXT NOT NULL DEFAULT '154 kV',
+          circuit_type          TEXT NOT NULL DEFAULT 'tek_devre',
+          structure_type        TEXT NOT NULL DEFAULT 'lattice_steel',
+          tower_type            TEXT NOT NULL DEFAULT '',
+          pole_function         TEXT NOT NULL DEFAULT 'tasiyici',
+          body_ext_m            NUMERIC(6,2) NOT NULL DEFAULT 0,
+          leg_ext               TEXT NOT NULL DEFAULT '',
+          soil_class            TEXT NOT NULL DEFAULT 'toprak',
+          foundation_type       TEXT NOT NULL DEFAULT 'pabuclu',
+          excavation_m3         NUMERIC(10,2) NOT NULL DEFAULT 0,
+          concrete_m3           NUMERIC(10,2) NOT NULL DEFAULT 0,
+          rebar_kg              NUMERIC(10,2) NOT NULL DEFAULT 0,
+          steel_kg              NUMERIC(12,2) NOT NULL DEFAULT 0,
+          insulator_type        TEXT NOT NULL DEFAULT 'cam_u160',
+          insulator_arrangement TEXT NOT NULL DEFAULT 'tek_aski',
+          insulator_count       INTEGER NOT NULL DEFAULT 3,
+          hardware_set          TEXT NOT NULL DEFAULT '',
+          has_jumper            BOOLEAN NOT NULL DEFAULT false,
+          conductor_type        TEXT NOT NULL DEFAULT '1272 MCM Pheasant',
+          bundle_count          INTEGER NOT NULL DEFAULT 1,
+          opgw_type             TEXT NOT NULL DEFAULT '24 Core OPGW',
+          span_m                NUMERIC(10,2) NOT NULL DEFAULT 320,
+          grounding_type        TEXT NOT NULL DEFAULT 'kazikli',
+          accessories           TEXT NOT NULL DEFAULT '',
+          updated_by            INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE(project_id, pole_idx)
+        );
+        CREATE INDEX IF NOT EXISTS idx_pole_specs_project ON pole_specs(project_id);
+
+        CREATE TABLE IF NOT EXISTS project_unit_prices (
+          id          SERIAL PRIMARY KEY,
+          project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          poz_code    TEXT NOT NULL,
+          stage       TEXT NOT NULL,
+          item_name   TEXT NOT NULL,
+          unit        TEXT NOT NULL DEFAULT 'adet',
+          unit_price  NUMERIC(14,2) NOT NULL DEFAULT 0,
+          notes       TEXT NOT NULL DEFAULT '',
+          updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE(project_id, poz_code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_unit_prices_project ON project_unit_prices(project_id);
+
+        CREATE TABLE IF NOT EXISTS pole_stage_locks (
+          id              SERIAL PRIMARY KEY,
+          project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          pole_idx        INTEGER NOT NULL,
+          stage           TEXT NOT NULL,
+          work_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+          locked_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          locked_by_name  TEXT NOT NULL DEFAULT '',
+          locked_by_role  TEXT NOT NULL DEFAULT '',
+          locked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+          note            TEXT NOT NULL DEFAULT '',
+          is_active       BOOLEAN NOT NULL DEFAULT true,
+          reverted_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          reverted_by_name TEXT NOT NULL DEFAULT '',
+          reverted_at     TIMESTAMPTZ,
+          revert_reason   TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_pole_stage_locks_project ON pole_stage_locks(project_id, pole_idx);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_pole_stage_locks_active_uniq
+          ON pole_stage_locks(project_id, pole_idx, stage) WHERE is_active = true;
+
+        CREATE TABLE IF NOT EXISTS daily_hakedis_ledger (
+          id              SERIAL PRIMARY KEY,
+          project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          work_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+          pole_idx        INTEGER NOT NULL,
+          pole_name       TEXT NOT NULL DEFAULT '',
+          stage           TEXT NOT NULL,
+          poz_code        TEXT NOT NULL,
+          item_name       TEXT NOT NULL,
+          unit            TEXT NOT NULL DEFAULT 'adet',
+          qty             NUMERIC(14,3) NOT NULL DEFAULT 0,
+          unit_price      NUMERIC(14,2) NOT NULL DEFAULT 0,
+          total_amount    NUMERIC(16,2) NOT NULL DEFAULT 0,
+          entry_type      TEXT NOT NULL DEFAULT 'normal',
+          ref_lock_id     INTEGER REFERENCES pole_stage_locks(id) ON DELETE SET NULL,
+          locked_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          locked_by_name  TEXT NOT NULL DEFAULT '',
+          locked_by_role  TEXT NOT NULL DEFAULT '',
+          locked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+          day_sealed      BOOLEAN NOT NULL DEFAULT false,
+          day_sealed_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          day_sealed_at   TIMESTAMPTZ,
+          entry_hash      TEXT NOT NULL DEFAULT '',
+          payment_id      INTEGER REFERENCES progress_payments(id) ON DELETE SET NULL,
+          override_reason TEXT NOT NULL DEFAULT '',
+          spec_snapshot   JSONB NOT NULL DEFAULT '{}'
+        );
+        CREATE INDEX IF NOT EXISTS idx_daily_ledger_project_date ON daily_hakedis_ledger(project_id, work_date);
+        CREATE INDEX IF NOT EXISTS idx_daily_ledger_payment ON daily_hakedis_ledger(payment_id);
+
+        CREATE TABLE IF NOT EXISTS master_key_audit (
+          id           SERIAL PRIMARY KEY,
+          project_id   INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+          user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username     TEXT NOT NULL DEFAULT '',
+          display_name TEXT NOT NULL DEFAULT '',
+          action       TEXT NOT NULL,
+          target_ref   TEXT NOT NULL DEFAULT '',
+          reason       TEXT NOT NULL DEFAULT '',
+          before_json  JSONB NOT NULL DEFAULT '{}',
+          after_json   JSONB NOT NULL DEFAULT '{}',
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_master_key_audit_project ON master_key_audit(project_id, created_at DESC);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

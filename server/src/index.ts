@@ -28,6 +28,7 @@ import planningRouter from './routes/planning';
 import fiyatFarkiRouter from './routes/fiyat-farki';
 import isgRouter from './routes/isg';
 import documentsRouter from './routes/documents';
+import hakedisLedgerRouter from './routes/hakedis-ledger';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
@@ -59,6 +60,7 @@ app.use('/api/planning', planningRouter);
 app.use('/api/fiyat-farki', fiyatFarkiRouter);
 app.use('/api/isg', isgRouter);
 app.use('/api/documents', documentsRouter);
+app.use('/api/ledger', hakedisLedgerRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------
