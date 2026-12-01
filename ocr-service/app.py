@@ -1977,37 +1977,62 @@ def _indra_rows_from_page(
     # eşikler sayfa genişliğine (referans 3312px) göre ölçeklenir.
     page_w = max((float(l["box"][2]) for l in lines), default=3312.0)
     sx = max(0.35, min(1.5, page_w / 3312.0))
-    # Geniş sol boşluklu taranmış DTL'lerde (ör. DİREK NO sütunu x≈360..420px) ilk sütunu
-    # kaçırmamak için sol kenarı metin kutularının gerçek başlangıcına (p2) göre hizala.
-    min_x = float(np.percentile([float(l["box"][0]) for l in lines], 2)) if len(lines) >= 10 else 0.0
-    left_limit = max(380.0 * sx, min_x + 140.0 * sx)
+
+    # Sabit piksel sınırı yerine dinamik DİREK NO sütun tespiti:
+    # İçeriğin gerçek sol/sağ sınırlarını bulup sol %35'lik bölgedeki tüm çapa adaylarını
+    # X ekseninde kümeler; ardışık direk numarası (n → n+1..3) + başlık hizalaması puanıyla
+    # gerçek DİREK NO sütununu kenar boşluğundan bağımsız olarak otomatik seçer.
+    content_x0 = float(np.percentile([float(l["box"][0]) for l in lines], 2)) if len(lines) >= 10 else 0.0
+    content_x1 = float(np.percentile([float(l["box"][2]) for l in lines], 98)) if len(lines) >= 10 else page_w
+    content_w = max(200.0, content_x1 - content_x0)
+    search_max_x = content_x0 + 0.35 * content_w
 
     lines.sort(key=lambda l: float(l["box"][1]))
     ANCHOR_RE = re.compile(
         r"(?i)^\s*(?:portal\.?|(?:mev\.?\s*)?(?:pb|dp|dm|d)[.-]?\s*\d{1,3}|-?\d{1,3}(?:\s*\([a-z0-9]+\))?\.?)\s*$"
     )
-    left_cands = [l for l in lines if float(l["box"][0]) < left_limit and ANCHOR_RE.fullmatch(l["text"].strip())]
+    POLE_HDR_RE = re.compile(r"(?i)(?:d[iİı]rek|tower|pole)\s*(?:no)?|d\.\s*no")
+    hdr_xs = [
+        0.5 * (float(l["box"][0]) + float(l["box"][2]))
+        for l in raw_lines
+        if float(l["box"][0]) <= search_max_x and POLE_HDR_RE.search(l["text"])
+    ]
+
+    left_cands = [l for l in lines if float(l["box"][0]) <= search_max_x and ANCHOR_RE.fullmatch(l["text"].strip())]
     left_xcl: list[list[dict]] = []
     for l in sorted(left_cands, key=lambda l: float(l["box"][0])):
         if (
             left_xcl
-            and float(l["box"][0]) - float(left_xcl[-1][-1]["box"][0]) <= 18.0 * sx
-            and float(l["box"][0]) - float(left_xcl[-1][0]["box"][0]) <= 32.0 * sx
+            and float(l["box"][0]) - float(left_xcl[-1][-1]["box"][0]) <= 22.0 * sx
+            and float(l["box"][0]) - float(left_xcl[-1][0]["box"][0]) <= 42.0 * sx
         ):
             left_xcl[-1].append(l)
         else:
             left_xcl.append([l])
+
+    def _cluster_score(cluster: list[dict]) -> tuple[float, float]:
+        ysorted = sorted(cluster, key=lambda item: float(item["box"][1]))
+        nums: list[int] = []
+        for item in ysorted:
+            m = re.search(r"(\d{1,3})", item["text"])
+            if m:
+                nums.append(int(m.group(1)))
+        seq_hits = sum(1 for a, b in zip(nums, nums[1:]) if 1 <= (b - a) <= 3)
+        med_x = float(np.median([0.5 * (float(item["box"][0]) + float(item["box"][2])) for item in cluster]))
+        hdr_bonus = 6.0 if any(abs(hx - med_x) <= 55.0 * sx for hx in hdr_xs) else 0.0
+        # Puan: ardışık direk sayısı + satır sayısı + başlık hizası; eşitlikte en soldaki sütun kazanır
+        score = seq_hits * 3.0 + len(cluster) * 1.0 + hdr_bonus
+        return (score, -med_x)
+
     left_col_clusters = [c for c in left_xcl if len(c) >= 2]
     if left_col_clusters:
-        # Kenar lekesinden oluşan 2 elemanlı sahte küme yerine gerçek DİREK NO sütununu seç
-        max_len = max(len(c) for c in left_col_clusters)
-        strong_clusters = [c for c in left_col_clusters if len(c) >= max(2, int(max_len * 0.4))]
-        left_col = strong_clusters[0]
-        left_min_x = min(float(l["box"][0]) for l in left_col) - 35.0 * sx
-        left_max_x = max(float(l["box"][0]) for l in left_col) + 22.0 * sx
+        left_col = max(left_col_clusters, key=_cluster_score)
+        med_x0 = float(np.median([float(l["box"][0]) for l in left_col]))
+        left_min_x = med_x0 - 40.0 * sx
+        left_max_x = max(float(l["box"][0]) for l in left_col) + 25.0 * sx
         raw_anchors = [l for l in left_cands if left_min_x <= float(l["box"][0]) <= left_max_x]
     else:
-        left_max_x = left_limit
+        left_max_x = search_max_x
         raw_anchors = left_cands
 
     # Aynı satırda birden fazla sol aday varsa en soldakini tut (dikey eşik kutu yüksekliğine oransal)
