@@ -19,6 +19,7 @@
 #     .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8787
 import base64
 import asyncio
+import hmac
 import io
 import json
 import os
@@ -45,6 +46,22 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [OCR] %(message)s", 
 log = logging.getLogger("ocr")
 
 app = FastAPI(title="PTYP OCR Servisi", version="2.1.0")
+
+# Güvenlik sınırları: iç kimlik doğrulama, dosya/sayfa üst sınırı ve Pillow decompression-bomb koruması
+OCR_API_TOKEN = os.environ.get("OCR_API_TOKEN", "").strip()
+ENABLE_DEBUG_CHAT = os.environ.get("ENABLE_DEBUG_CHAT", "0") in ("1", "true", "True")
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(30 * 1024 * 1024)))
+MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "60"))
+Image.MAX_IMAGE_PIXELS = int(os.environ.get("MAX_IMAGE_PIXELS", "80000000"))
+
+
+@app.middleware("http")
+async def verify_internal_token(request: Request, call_next):
+    if OCR_API_TOKEN and request.url.path != "/health":
+        provided = (request.headers.get("x-ocr-token") or "").strip()
+        if not hmac.compare_digest(provided, OCR_API_TOKEN):
+            return JSONResponse(status_code=401, content={"error": "Yetkisiz OCR isteği."})
+    return await call_next(request)
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 VISION_MODEL = os.environ.get("VISION_MODEL", "paddleocr-vl")
@@ -84,6 +101,8 @@ def pages_from_pdf(buf: bytes) -> list[np.ndarray]:
     pdf = pdfium.PdfDocument(buf)
     pages = []
     try:
+        if len(pdf) > MAX_PDF_PAGES:
+            raise ValueError(f"PDF sayfa sayısı üst sınırı ({MAX_PDF_PAGES}) aşıldı.")
         for i in range(len(pdf)):
             page = pdf[i]
             pw, ph = page.get_size()
@@ -312,12 +331,33 @@ class PreparedPage:
 
 def _dtl_orientation_score(land_img: np.ndarray) -> float:
     """Yatay DTL sayfasının düz (0°) mü yoksa baş aşağı (180°) mı olduğunu puanlar.
-    Düz DTL sayfasında:
-      1. Üst %5..28 bölgesi (tablo sütun başlıkları) alt %72..95 bölgesinden (imza bloğu) daha fazla yatay çizgi içerir.
-      2. Tablo gövdesinde sağ yarı (%50..88: direk tipi, boy, gövde, 6 ayak/uzatma sütunu, kot, izolatör, Y/X koordinatları)
-         sol yarıdan (%12..50: çoğu satırda boş olan Some No, Açı, Geçilen Yer) her zaman daha yoğundur."""
+    Gerçek tablo sınırlarını (ruling_masks) bularak kenar boşluklarından bağımsız ölçer:
+      1. Tablo gövdesinde sağ yarı (direk tipi, gövde, 4 ayak, kot, izolatör, Y/X koordinatları)
+         sol yarıdan (çoğu satırda boş olan eski direk, some no, açı, geçilen yer) daima daha yoğundur.
+      2. Tablo altındaki imza/kaşe bloğu tablo üstündeki proje başlığından daha geniş mürekkep alanı kaplar."""
     b = binarize(_to_gray(land_img))
     H, W = b.shape
+    horiz, vert = ruling_masks(b)
+    v_row = (vert > 0).sum(axis=1)
+    v_col = (vert > 0).sum(axis=0)
+    ys = np.where(v_row > max(8, W * 0.004))[0]
+    xs = np.where(v_col > max(20, H * 0.08))[0]
+    if len(ys) >= 20 and len(xs) >= 20:
+        y0, y1 = int(ys[0]), int(ys[-1])
+        x0, x1 = int(xs[0]), int(xs[-1])
+        th, tw = max(1, y1 - y0), max(1, x1 - x0)
+        body_y0 = y0 + int(0.15 * th)
+        body = b[body_y0:y1, x0:x1]
+        clean_body = cv2.subtract(body, cv2.dilate(vert[body_y0:y1, x0:x1], np.ones((1, 5), np.uint8)))
+        clean_body[horiz[body_y0:y1, x0:x1] > 0] = 0
+        mid = tw // 2
+        right_ink = float((clean_body[:, mid:] > 0).mean()) if mid > 0 else 0.0
+        left_ink = float((clean_body[:, :mid] > 0).mean()) if mid > 0 else 0.0
+        above_ink = float((b[:y0, x0:x1] > 0).mean()) if y0 > 20 else 0.0
+        below_ink = float((b[y1:, x0:x1] > 0).mean()) if H - y1 > 20 else 0.0
+        return (right_ink - left_ink) * 3.0 + (below_ink - above_ink)
+
+    # Tablo çizgileri tespit edilemezse eski güvenli yedek ölçüm
     hk = max(60, W // 20)
     hlines = cv2.morphologyEx(b, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (25, 3)))
     hlines = cv2.morphologyEx(hlines, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (hk, 1)))
@@ -332,9 +372,12 @@ def detect_auto_rotation(img: np.ndarray) -> int:
     """Dikey (portre, h > w) veya ters taranmış yatay DTL tabloları için önerilen saat yönü açısı (0, 90, 180, 270)."""
     h, w = img.shape[:2]
     if h <= w * 1.05:
-        return 0 if _dtl_orientation_score(img) >= -0.005 else 180
+        s0 = _dtl_orientation_score(img)
+        s180 = _dtl_orientation_score(cv2.rotate(img, cv2.ROTATE_180))
+        return 0 if s0 >= s180 - 0.005 else 180
     cw = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
-    return 90 if _dtl_orientation_score(cw) >= 0.0 else 270
+    ccw = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return 90 if _dtl_orientation_score(cw) >= _dtl_orientation_score(ccw) else 270
 
 
 def deskew_for_ocr(img: np.ndarray) -> tuple[np.ndarray, float]:
@@ -1934,7 +1977,10 @@ def _indra_rows_from_page(
     # eşikler sayfa genişliğine (referans 3312px) göre ölçeklenir.
     page_w = max((float(l["box"][2]) for l in lines), default=3312.0)
     sx = max(0.35, min(1.5, page_w / 3312.0))
-    left_limit = 380.0 * sx
+    # Geniş sol boşluklu taranmış DTL'lerde (ör. DİREK NO sütunu x≈360..420px) ilk sütunu
+    # kaçırmamak için sol kenarı metin kutularının gerçek başlangıcına (p2) göre hizala.
+    min_x = float(np.percentile([float(l["box"][0]) for l in lines], 2)) if len(lines) >= 10 else 0.0
+    left_limit = max(380.0 * sx, min_x + 140.0 * sx)
 
     lines.sort(key=lambda l: float(l["box"][1]))
     ANCHOR_RE = re.compile(
@@ -1953,7 +1999,10 @@ def _indra_rows_from_page(
             left_xcl.append([l])
     left_col_clusters = [c for c in left_xcl if len(c) >= 2]
     if left_col_clusters:
-        left_col = left_col_clusters[0]
+        # Kenar lekesinden oluşan 2 elemanlı sahte küme yerine gerçek DİREK NO sütununu seç
+        max_len = max(len(c) for c in left_col_clusters)
+        strong_clusters = [c for c in left_col_clusters if len(c) >= max(2, int(max_len * 0.4))]
+        left_col = strong_clusters[0]
         left_max_x = max(float(l["box"][0]) for l in left_col) + 22.0 * sx
         raw_anchors = [l for l in left_cands if float(l["box"][0]) <= left_max_x]
     else:
@@ -2430,6 +2479,8 @@ class ChatMsg(BaseModel):
 
 @app.get("/chat", response_class=HTMLResponse)
 def chat_page():
+    if not ENABLE_DEBUG_CHAT:
+        return JSONResponse(status_code=404, content={"error": "Bulunamadı."})
     chat_html = os.path.join(os.path.dirname(__file__), "chat.html")
     if os.path.exists(chat_html):
         return FileResponse(chat_html, media_type="text/html")
@@ -2438,6 +2489,8 @@ def chat_page():
 
 @app.post("/chat")
 async def chat(req: ChatMsg):
+    if not ENABLE_DEBUG_CHAT:
+        return JSONResponse(status_code=404, content={"error": "Bulunamadı."})
     if not req.prompt.strip():
         return JSONResponse(status_code=400, content={"error": "Boş mesaj."})
     messages = []
@@ -2490,7 +2543,9 @@ async def chat(req: ChatMsg):
 
 @app.post("/ocr/preview")
 async def ocr_preview(file: UploadFile):
-    buf = await file.read()
+    buf = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(buf) > MAX_UPLOAD_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Dosya boyutu üst sınırı aşıyor."})
     name = (file.filename or "").lower()
     try:
         if name.endswith(".pdf"):
@@ -2525,7 +2580,8 @@ async def ocr_preview(file: UploadFile):
         else:
             return JSONResponse(status_code=400, content={"error": "Desteklenmeyen biçim"})
     except Exception as e:
-        return JSONResponse(status_code=400, content={"error": f"Önizleme oluşturulamadı: {e}"})
+        log.warning("önizleme oluşturulamadı: %s (%s)", file.filename, e)
+        return JSONResponse(status_code=400, content={"error": "Önizleme oluşturulamadı. Dosya bozuk veya desteklenmiyor."})
 
     if first_page is None:
         return JSONResponse(status_code=400, content={"error": "Görüntü bulunamadı"})
@@ -2546,7 +2602,9 @@ async def ocr_preview(file: UploadFile):
 @app.post("/ocr/dtl")
 async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto"):
     t0 = time.time()
-    buf = await file.read()
+    buf = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(buf) > MAX_UPLOAD_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Dosya boyutu üst sınırı aşıyor."})
     name = (file.filename or "").lower()
     rot_arg = (rotate or request.query_params.get("rotate") or "auto").strip().lower()
     log.info("istek: dosya=%s boyut=%d bayt yön=%s", file.filename, len(buf), rot_arg)
@@ -2562,7 +2620,7 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
             return JSONResponse(status_code=400, content={"error": "Desteklenmeyen biçim"})
     except Exception as e:
         log.warning("dosya açılamadı: %s (%s)", file.filename, e)
-        return JSONResponse(status_code=400, content={"error": f"Dosya okunamadı: {e}"})
+        return JSONResponse(status_code=400, content={"error": "Dosya okunamadı. Dosyanın geçerli olduğundan emin olun."})
 
     if not images:
         log.warning("görüntü bulunamadı: %s", file.filename)
