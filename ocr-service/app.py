@@ -2003,8 +2003,9 @@ def _indra_rows_from_page(
         max_len = max(len(c) for c in left_col_clusters)
         strong_clusters = [c for c in left_col_clusters if len(c) >= max(2, int(max_len * 0.4))]
         left_col = strong_clusters[0]
+        left_min_x = min(float(l["box"][0]) for l in left_col) - 35.0 * sx
         left_max_x = max(float(l["box"][0]) for l in left_col) + 22.0 * sx
-        raw_anchors = [l for l in left_cands if float(l["box"][0]) <= left_max_x]
+        raw_anchors = [l for l in left_cands if left_min_x <= float(l["box"][0]) <= left_max_x]
     else:
         left_max_x = left_limit
         raw_anchors = left_cands
