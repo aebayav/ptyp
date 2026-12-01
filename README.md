@@ -1,31 +1,45 @@
-# PTYP — Proje Yönetim Sistemi
+# PTYP — Çoklu Sektör Enerji Altyapı Proje & Hakediş Yönetim Sistemi
 
-Elektrik Nakil Hattı (ENH) ve Trafo Merkezi projeleri için modüler proje yönetim sistemi:
-tedarik, iş takibi, hakediş, keşif (BOQ), saha günlük raporları ve belgeden otomatik KMZ üretimi.
+**TEİAŞ ENH (154 / 380 kV)**, **EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)**, **GES EPC**, **RES EPC** ve **Trafo Merkezi (TM)** projeleri için tek çekirdekli proje, saha ve hakediş yönetim platformu:
+çoklu sektör şablon motoru, günlük kilitli hakediş defteri, 5 alt aşamalı montaj, tedarik, iş takibi, keşif (BOQ), offline mobil saha takibi ve belgeden otomatik KMZ üretimi.
 
-**Teknoloji:** React 18 + Vite 5 (frontend) · Express 5 + TypeScript (backend) · PostgreSQL (veritabanı) · Python FastAPI OCR servisi (Indra OCR + GLM-OCR)
+**Teknoloji:** React 18 + Vite 8 (frontend) · Express 5 + TypeScript (backend) · PostgreSQL 16/17 (veritabanı) · Python FastAPI OCR servisi (RapidOCR + Ollama fallback)
+
+## Desteklenen Sektör Şablonları
+
+Her proje oluşturulurken bir sektör şablonu seçilir; ilgili sektörün **6 ana aşama adı**, toplamı `%100` eden **5'li montaj alt aşamaları**, **varsayılan sözleşme birim fiyat poz cetveli** ve **kilit kuralları** otomatik yüklenir (`server/src/sector-templates.ts`):
+
+| Kod | Sektör | Örnek Varlık | Poz Cetveli | Kanton Kilidi |
+|---|---|---|---|---|
+| `enh` | TEİAŞ ENH (154 / 380 kV) | Direk (`PA1`, `2FA1`, `CPA`, `3PA1`, `2PA1` — 25 resmi tip) | `TEIAS-*` | Açık |
+| `edas` | EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı) | Direk / Köşk | `TEDAS-*` | Açık |
+| `ges` | GES — Güneş Enerjisi Santrali EPC | Blok / İnvertör | `GES-*` | Bağımsız |
+| `res` | RES — Rüzgar Enerjisi Santrali EPC | Türbin (WTG) | `RES-*` | Bağımsız |
+| `tm` | Trafo Merkezi (TM) | Fider / Portal | `TEIAS-*` | Bağımsız |
+
+Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam değişkeniyle kısıtlanabilir (örn. `ENABLED_SECTORS=enh,edas,tm` veya `ENABLED_SECTORS=ges,res`; boş bırakılırsa tüm 5 sektör aktiftir).
 
 ## Modüller
 
 | Modül | Açıklama |
 |---|---|
-| Genel Bakış | Proje özeti ve durum kartları |
-| Tedarik — Malzeme Listesi | ENH/trafo malzemeleri, tedarik durumu, hedef fiyatlar |
+| Portföy & Projeler | Çoklu proje özeti, sektör şablonuyla yeni proje açma/düzenleme, gecikme/uyarı önceliklendirmesi |
+| Tedarik — Malzeme Listesi | Sektör malzemeleri, tedarik durumu, hedef fiyatlar |
 | Tedarik — Satıcılar | Tedarikçi firmalar ve teklif geçmişi |
 | Tedarik — Teklif & Karşılaştırma | Teklif toplama, en uygun teklifi seçme |
 | Depo & Stok | İrsaliye girişi, sahaya sevk, sarfiyat; kalan stok + keşif karşılaştırması (saha talepleri bağlanabilir) |
 | İş Takibi & Güzergah | İş grupları, görevler, ağırlıklı ilerleme, harita |
-| Kamulaştırma | Açıklık bazında parsel/malik/irtifak/bedel takibi; izinsiz parseller haritada kırmızı |
+| Kamulaştırma | Açıklık bazında parsel/malik/irtifak/bedel takibi; izinsiz parseller haritada kırmızı ve saha kilidi |
 | Plan & Gerçekleşme | Ağırlıklı ilerlemeden otomatik S-eğrisi + Gantt + gecikme uyarısı |
-| Hakediş Yönetimi | Aylık hakediş hesaplama (sözleşme miktarları, birim fiyatlar) |
-| Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli — evds2.tcmb.gov.tr'den ücretsiz) |
+| Günlük Hakediş Defteri & Aylık Hakediş | Değiştirilemez günlük hakediş kayıtları (SHA-256 hash), 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, tek tık aylık hakediş oluşturma |
+| Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli) |
 | Keşif (BOQ) | DTL belgesinden otomatik keşif özeti — düzenlenebilir kalemler, Excel çıktısı |
-| Saha | Direk bazlı ilerleme + fotoğraf + QR kartları + malzeme talebi (field rolü) |
+| Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
 | Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı |
 | İSG | Toolbox eğitimleri, ramak kala / kaza kayıtları, personel sertifikaları + bitiş uyarıları |
-| Belge → KMZ | PDF/TIFF/Excel'den direk koordinatları + DTL tablosunu okuyup KMZ üretme |
+| Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
 | Dokümanlar | Pafta, DTL revizyonları ve onay yazıları — projeye bağlı, revizyonlu, dosyalı |
-| Kullanıcılar | İş sahibi, saha ve satıcı (tedarikçi portalı) hesapları |
+| Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; izole `DEMO_MODE=true` tek tık 3 rol girişi |
 | İhale Kutusu | EKAP ihale duyuruları — tarayıcıda tek tıklamalık tarama; teslim tarihli liste, değişim uyarıları |
 
 Tedarikçiler kendi portalında yalnızca açık malzemeleri ve kendi tekliflerini görür.
@@ -109,15 +123,35 @@ Geliştirme modu: `npm run dev` (server :3000 + Vite dev :5173)
 - Ollama + `glm-ocr` modeli (yedek/dolgu okuma için)
 - systemd: `deploy/ocr.service` (not: `OCR_CONCURRENCY=1` — eşzamanlı istekler modeli çökertir)
 
-## Dağıtım (canlı sunucu)
+## Dağıtım (canlı sunucu & ölçeklenebilir çoklu-instance)
 
-Canlı sistemde derleme sunucuda yapılır ve `ptyp` systemd servisi yeniden başlatılır:
+**1) Doğrudan VPS (systemd):**
 
 ```bash
 npm run build                      # lokal derleme kapısı
-scp -r server/src client/src <sunucu>:~/ptyp/...
-ssh <sunucu> "cd ~/ptyp && npm run build"
-sudo systemctl restart ptyp        # yalnızca server kodu değiştiyse gerekir
+ssh <sunucu> "cd ~/ptyp && git pull && npm run build && sudo systemctl restart ptyp"
+```
+
+**2) Docker Compose (tek firma self-hosted):**
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+**3) `platypus-server` ile çoklu firma / çoklu sektör (aynı sunucuda tam izolasyon):**
+
+`platypus-server` modül sistemiyle aynı sunucuda ENH ve GES/RES için birbirinden tamamen izole (ayrı PostgreSQL, ayrı upload klasörü, ayrı Caddy HTTPS alan adı) kurulumlar açılabilir:
+
+```bash
+# ENH / EDAŞ kurulumu (port 3000, ENABLED_SECTORS=enh,edas,tm)
+platypus mount ptyp --as enh
+
+# GES / RES kurulumu (port 3002, ENABLED_SECTORS=ges,res)
+platypus mount ptyp --as gesres
+
+# Tutarlı PG dump + fotoğraf yedeği:
+platypus backup
 ```
 
 ## Mobil (Android / Capacitor)
