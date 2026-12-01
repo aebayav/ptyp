@@ -16,6 +16,13 @@ import {
   TEIAS_SERIES,
   TEIAS_TOWER_CATALOG,
 } from '../src/teias-catalog';
+import {
+  computeSectorErectionSubStageEntries,
+  computeSectorStageEntries,
+  getSectorStageLabel,
+  getSectorTemplate,
+  SECTOR_TEMPLATES,
+} from '../src/sector-templates';
 
 describe('evaluatePoleNextStage (kilitli aşama & kanton bağımlılığı)', () => {
   const poles = [
@@ -187,5 +194,138 @@ describe('5 alt aşamalı direk montajı ve oransal hakediş', () => {
     expect(fin.progress_pct).toBe(100);
     expect(fin.is_complete).toBe(true);
     expect(fin.next_sub).toBeNull();
+  });
+});
+
+describe('Çoklu Sektör Şablon Motoru (EDAŞ / GES / RES)', () => {
+  it('defines 5 sector templates whose erection sub-stage weights each sum to 100%', () => {
+    expect(Object.keys(SECTOR_TEMPLATES).sort()).toEqual(['edas', 'enh', 'ges', 'res', 'tm']);
+    for (const tpl of Object.values(SECTOR_TEMPLATES)) {
+      const total = tpl.erection_sub_stages.reduce((s, x) => s + x.weight_pct, 0);
+      expect(total).toBe(100);
+    }
+    expect(getSectorTemplate('edas').enforce_canton_stringing).toBe(true);
+    expect(getSectorTemplate('ges').enforce_canton_stringing).toBe(false);
+    expect(getSectorTemplate('res').enforce_canton_stringing).toBe(false);
+  });
+
+  it('prices EDAŞ concrete pole, rock excavation, and OG stringing with TEDAS poz codes', () => {
+    const tpl = getSectorTemplate('edas');
+    const spec = buildDefaultPoleSpec({ idx: 1, name: 'OG-1', tower_type: '12/600 Beton' });
+    spec.soil_class = 'kaya';
+    spec.span_m = 150;
+
+    const exc = computeSectorStageEntries('edas', spec, 'excavation', tpl.default_unit_prices);
+    expect(exc[0].poz_code).toBe('TEDAS-KAZI-KAY');
+
+    const erec = computeSectorStageEntries('edas', spec, 'erection', tpl.default_unit_prices);
+    expect(erec[0].poz_code).toBe('TEDAS-DIREK-BET');
+    expect(erec[0].qty).toBe(1);
+
+    const sub = computeSectorErectionSubStageEntries('edas', spec, 'erection_legs', tpl.default_unit_prices);
+    expect(sub[0].item_name).toContain('Direk Dikimi');
+    expect(sub[0].qty).toBe(0.3);
+
+    const str = computeSectorStageEntries('edas', spec, 'stringing', tpl.default_unit_prices);
+    expect(str[0].poz_code).toBe('TEDAS-TEL-OG');
+  });
+
+  it('prices GES and RES stages and disables canton lock for GES/RES in evaluatePoleNextStage', () => {
+    const gesTpl = getSectorTemplate('ges');
+    const gesSpec = buildDefaultPoleSpec({ idx: 1, name: 'BLK-1', tower_type: 'Tracker-2MW' });
+    expect(computeSectorStageEntries('ges', gesSpec, 'foundation', gesTpl.default_unit_prices)[0].poz_code).toBe('GES-KAZIK-TEMEL');
+    expect(computeSectorStageEntries('ges', gesSpec, 'fittings', gesTpl.default_unit_prices)[0].poz_code).toBe('GES-INVERTOR-PANO');
+
+    const resTpl = getSectorTemplate('res');
+    const resSpec = buildDefaultPoleSpec({ idx: 1, name: 'WTG-01', tower_type: 'V150-4.2MW' });
+    const resFnd = computeSectorStageEntries('res', resSpec, 'foundation', resTpl.default_unit_prices);
+    expect(resFnd.map((x) => x.poz_code)).toEqual(['RES-TEMEL-BETON', 'RES-TEMEL-DEMIR']);
+    expect(computeSectorStageEntries('res', resSpec, 'stringing', resTpl.default_unit_prices)[0].poz_code).toBe('RES-RING-KABLO');
+
+    // GES/RES does not block stringing on another block/turbine's fittings
+    const poles = [
+      { idx: 1, name: 'BLK-1', pole_function: 'nihayet' },
+      { idx: 2, name: 'BLK-2', pole_function: 'tasiyici' },
+    ];
+    const locks = new Map<number, Set<string>>([
+      [1, new Set(['excavation', 'foundation', 'erection', 'fittings'])],
+      [2, new Set(['excavation'])],
+    ]);
+    const res = evaluatePoleNextStage({
+      poleIdx: 1,
+      allPoles: poles,
+      activeLocksByPole: locks,
+      enforcePrevAssetOrder: false,
+      enforceCantonStringing: false,
+    });
+    expect(res.allowed).toBe(true);
+    expect(res.nextStage).toBe('stringing');
+  });
+});
+
+describe('Çoklu sektör şablonları (EDAŞ, GES, RES)', () => {
+  it('defines all 5 sectors with 5-step erection sub-stages summing to 100%', () => {
+    const keys = Object.keys(SECTOR_TEMPLATES);
+    expect(keys).toEqual(['enh', 'tm', 'edas', 'ges', 'res']);
+    for (const tpl of Object.values(SECTOR_TEMPLATES)) {
+      const sum = tpl.erection_sub_stages.reduce((s, x) => s + x.weight_pct, 0);
+      expect(sum).toBe(100);
+      expect(tpl.default_unit_prices.length).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('computes EDAŞ, GES and RES stage & proportional sub-stage entries', () => {
+    const spec = buildDefaultPoleSpec({ idx: 1, name: 'B-1', tower_type: '12/600' });
+
+    const edasErec = computeSectorStageEntries('edas', spec, 'erection', SECTOR_TEMPLATES.edas.default_unit_prices);
+    expect(edasErec).toHaveLength(1);
+    expect(edasErec[0].poz_code).toBe('TEDAS-DIREK-BET');
+
+    const gesFull = computeSectorStageEntries('ges', spec, 'erection', SECTOR_TEMPLATES.ges.default_unit_prices)[0];
+    expect(gesFull.poz_code).toBe('GES-KONSTRUKSIYON');
+    let gesSubSum = 0;
+    for (const sub of SECTOR_TEMPLATES.ges.erection_sub_stages) {
+      const lines = computeSectorErectionSubStageEntries('ges', spec, sub.key, SECTOR_TEMPLATES.ges.default_unit_prices);
+      expect(lines).toHaveLength(1);
+      gesSubSum += lines[0].total_amount;
+    }
+    expect(Math.abs(gesSubSum - gesFull.total_amount)).toBeLessThan(100);
+
+    const resFound = computeSectorStageEntries('res', spec, 'foundation', SECTOR_TEMPLATES.res.default_unit_prices);
+    expect(resFound.map((x) => x.poz_code)).toEqual(['RES-TEMEL-BETON', 'RES-TEMEL-DEMIR']);
+
+    expect(getSectorStageLabel('ges', 'stringing')).toBe('DC / AC Kablolama');
+    expect(getSectorStageLabel('res', 'erection_arms')).toContain('Kanat Montajı');
+    expect(getSectorTemplate('unknown').id).toBe('enh');
+  });
+
+  it('allows independent stringing/cabling in GES/RES when canton & prev-asset locks are disabled', () => {
+    const poles = [
+      { idx: 1, name: 'WTG-1', pole_function: 'nihayet' },
+      { idx: 2, name: 'WTG-2', pole_function: 'tasiyici' },
+    ];
+    const locks = new Map<number, Set<string>>([
+      [2, new Set(['excavation', 'foundation', 'erection', 'fittings'])],
+    ]);
+    // ENH'de kanton/önceki direk kilitli olduğu için WTG-2 stringing engellenir
+    const enhCheck = evaluatePoleNextStage({
+      poleIdx: 2,
+      allPoles: poles,
+      activeLocksByPole: locks,
+      enforcePrevAssetOrder: true,
+      enforceCantonStringing: true,
+    });
+    expect(enhCheck.allowed).toBe(false);
+
+    // GES/RES şablonunda her blok/türbin bağımsız kablolanabilir
+    const resCheck = evaluatePoleNextStage({
+      poleIdx: 2,
+      allPoles: poles,
+      activeLocksByPole: locks,
+      enforcePrevAssetOrder: SECTOR_TEMPLATES.res.enforce_prev_asset_order,
+      enforceCantonStringing: SECTOR_TEMPLATES.res.enforce_canton_stringing,
+    });
+    expect(resCheck.allowed).toBe(true);
+    expect(resCheck.nextStage).toBe('stringing');
   });
 });

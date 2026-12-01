@@ -972,12 +972,13 @@ export default function WorkTracking() {
                 />
               </div>
               <div className="field">
-                <label>Proje Tipi</label>
+                <label>Proje / Sektör Şablonu</label>
                 <select value={projType} onChange={(e) => setProjType(e.target.value)}>
-                  <option value="enh">ENH (Enerji Nakil Hattı)</option>
-                  <option value="tm">TM (Trafo Merkezi)</option>
-                  <option value="ges">GES (Güneş Enerji Santrali)</option>
-                  <option value="res">RES (Rüzgar Enerji Santrali)</option>
+                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
+                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
+                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
+                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
+                  <option value="tm">Trafo Merkezi (TM)</option>
                 </select>
               </div>
             </div>

@@ -5,6 +5,7 @@ import { fmtDate, fmtMoney } from '../utils';
 export default function DailyLedgerPanel({ projectId, activeTab, onMonthlyGenerated }) {
   const [daily, setDaily] = useState({ days: [], summary: { total_amount: 0, unbilled_amount: 0, day_count: 0, entry_count: 0 } });
   const [prices, setPrices] = useState([]);
+  const [sectorTpl, setSectorTpl] = useState(null);
   const [audit, setAudit] = useState([]);
   const [mkStatus, setMkStatus] = useState({ configured: false, source: 'none' });
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,7 @@ export default function DailyLedgerPanel({ projectId, activeTab, onMonthlyGenera
       } else if (activeTab === 'prices') {
         const p = await api.get(`/api/ledger/${projectId}/prices`);
         setPrices(p.items || []);
+        setSectorTpl(p.sector_template || null);
       } else if (activeTab === 'master') {
         const [st, au] = await Promise.all([
           api.get('/api/ledger/master-key/status'),
@@ -310,9 +312,9 @@ export default function DailyLedgerPanel({ projectId, activeTab, onMonthlyGenera
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <strong>TEİAŞ Sözleşme Birim Fiyat Cetveli</strong>
+              <strong>{sectorTpl?.price_table_title || 'Sözleşme Birim Fiyat Cetveli'}</strong>
               <div className="muted" style={{ fontSize: 12 }}>
-                Sahada bir direk aşaması kilitlendiğinde günlük hakediş tutarı bu birim fiyatlarla hesaplanır.
+                {sectorTpl?.name ? `${sectorTpl.name} şablonu · ` : ''}Sahada bir aşama kilitlendiğinde günlük hakediş tutarı bu birim fiyatlarla hesaplanır.
               </div>
             </div>
             <button type="button" className="btn btn-accent" onClick={savePrices} disabled={busy}>

@@ -35,7 +35,7 @@ router.post('/', async (req: Request, res: Response) => {
 
   if (!name) return res.status(400).json({ error: 'Proje adı zorunludur.' });
   
-  const validTypes = ['enh', 'tm', 'ges', 'res'];
+  const validTypes = ['enh', 'tm', 'edas', 'ges', 'res'];
   if (!validTypes.includes(type)) return res.status(400).json({ error: 'Geçersiz proje tipi.' });
 
   const dup = await pool.query('SELECT 1 FROM projects WHERE lower(name) = lower($1)', [name]);
@@ -61,7 +61,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
   if (!name) return res.status(400).json({ error: 'Proje adı zorunludur.' });
   
-  const validTypes = ['enh', 'tm', 'ges', 'res'];
+  const validTypes = ['enh', 'tm', 'edas', 'ges', 'res'];
   if (!validTypes.includes(type)) return res.status(400).json({ error: 'Geçersiz proje tipi.' });
 
   const existing = await pool.query('SELECT 1 FROM projects WHERE id = $1', [id]);

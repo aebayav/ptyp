@@ -5,11 +5,12 @@ import Modal from '../components/Modal';
 import { fmtDate, useProjects } from '../utils';
 
 const TYPE_LABELS = {
-  enh: 'ENH',
+  enh: 'ENH (TEİAŞ)',
   tm: 'Trafo Merkezi',
   trafo: 'Trafo Merkezi',
-  ges: 'GES',
-  res: 'RES',
+  edas: 'EDAŞ / TEDAŞ',
+  ges: 'GES (Güneş)',
+  res: 'RES (Rüzgar)',
 };
 
 const EMPTY_FORM = {
@@ -219,12 +220,13 @@ export default function Projects() {
             </div>
             <div className="form-row">
               <div className="field">
-                <label>Proje Tipi</label>
+                <label>Proje / Sektör Şablonu</label>
                 <select value={form.type} onChange={setField('type')}>
-                  <option value="enh">ENH (Enerji Nakil Hattı)</option>
+                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
+                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
+                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
+                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
                   <option value="tm">Trafo Merkezi (TM)</option>
-                  <option value="ges">GES</option>
-                  <option value="res">RES</option>
                 </select>
               </div>
               <div className="field">

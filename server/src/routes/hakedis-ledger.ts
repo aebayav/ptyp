@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
+import { sensitiveLimiter } from '../security';
 import { computePoleParcelBlockers, syncWorkGroupsFromSaha } from '../work-plan-generator';
 import {
   buildDefaultPoleSpec,
@@ -25,6 +26,12 @@ import {
   TEIAS_SOIL_LABELS,
   TEIAS_TOWER_CATALOG,
 } from '../teias-catalog';
+import {
+  computeSectorStageEntries,
+  getSectorTemplate,
+  ProjectSectorType,
+  SECTOR_TEMPLATES,
+} from '../sector-templates';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner', 'field'));
@@ -48,7 +55,10 @@ async function ensureProjectPrices(projectId: number): Promise<UnitPriceRow[]> {
       notes: r.notes || '',
     }));
   }
-  for (const p of DEFAULT_TEIAS_UNIT_PRICES) {
+  const pRes = await pool.query('SELECT type FROM projects WHERE id = $1', [projectId]);
+  const tpl = getSectorTemplate(pRes.rows[0]?.type);
+  const defaults = tpl.default_unit_prices || DEFAULT_TEIAS_UNIT_PRICES;
+  for (const p of defaults) {
     await pool.query(
       `INSERT INTO project_unit_prices (project_id, poz_code, stage, item_name, unit, unit_price, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -56,7 +66,49 @@ async function ensureProjectPrices(projectId: number): Promise<UnitPriceRow[]> {
       [projectId, p.poz_code, p.stage, p.item_name, p.unit, p.unit_price, p.notes || '']
     );
   }
-  return DEFAULT_TEIAS_UNIT_PRICES;
+  return defaults;
+}
+
+function computeEntriesForProject(
+  sector: ProjectSectorType,
+  spec: PoleSpec,
+  stage: LedgerStage,
+  prices: UnitPriceRow[]
+) {
+  if (sector === 'edas' || sector === 'ges' || sector === 'res') {
+    return computeSectorStageEntries(sector, spec, stage, prices);
+  }
+  return computeTeiasStageEntries(spec, stage, prices);
+}
+
+function computeSubErectionEntriesForProject(
+  sector: ProjectSectorType,
+  spec: PoleSpec,
+  subKey: 'erection_delivery' | 'erection_legs' | 'erection_body' | 'erection_arms' | 'erection_torque',
+  prices: UnitPriceRow[]
+) {
+  const tpl = getSectorTemplate(sector);
+  const sub = tpl.erection_sub_stages.find((s) => s.key === subKey);
+  if (!sub) return [];
+  if (sector === 'enh' || sector === 'tm') {
+    return computeErectionSubStageEntries(spec, subKey, prices);
+  }
+  const ratio = sub.weight_pct / 100;
+  const full = computeSectorStageEntries(sector, spec, 'erection', prices);
+  return full
+    .map((ln) => {
+      const qty = Math.round(ln.qty * ratio * 1000) / 1000;
+      if (qty <= 0) return null;
+      return {
+        poz_code: ln.poz_code,
+        item_name: `${ln.item_name} — ${sub.label} (%${sub.weight_pct})`,
+        unit: ln.unit,
+        qty,
+        unit_price: ln.unit_price,
+        total_amount: Math.round(qty * ln.unit_price * 100) / 100,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
 }
 
 /**
@@ -106,7 +158,7 @@ async function bootstrapLegacyStageLocks(projectId: number): Promise<void> {
 
 async function loadProjectSpecMap(projectId: number) {
   const [projRes, polesRes, dtlRes, specRes] = await Promise.all([
-    pool.query('SELECT id, name, capacity FROM projects WHERE id = $1', [projectId]),
+    pool.query('SELECT id, name, type, capacity FROM projects WHERE id = $1', [projectId]),
     pool.query(
       `SELECT idx, name, lat, lon, meta, meta->>'tower_type' AS tower_type
        FROM poles WHERE project_id = $1 ORDER BY idx`,
@@ -177,6 +229,12 @@ router.get('/teias-catalog', (_req: Request, res: Response) => {
   });
 });
 
+// ---------- SEKTÖR ŞABLONLARI (ENH, TM, EDAŞ, GES, RES) ----------
+
+router.get('/sector-templates', (_req: Request, res: Response) => {
+  res.json({ templates: Object.values(SECTOR_TEMPLATES) });
+});
+
 // ---------- MASTER KEY YÖNETİMİ (YALNIZCA ANA KULLANICI / OWNER) ----------
 
 router.get('/master-key/status', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
@@ -189,11 +247,11 @@ router.get('/master-key/status', requireRole('owner'), async (req: AuthedRequest
   });
 });
 
-router.post('/master-key/set', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
+router.post('/master-key/set', requireRole('owner'), sensitiveLimiter, async (req: AuthedRequest, res: Response) => {
   const newKey = String(req.body?.new_master_key || '').trim();
   const currentPassword = String(req.body?.current_password || '');
-  if (newKey.length < 6) {
-    return res.status(400).json({ error: 'Master Key en az 6 karakter olmalıdır.' });
+  if (newKey.length < 8) {
+    return res.status(400).json({ error: 'Master Key en az 8 karakter olmalıdır.' });
   }
   const uRes = await pool.query('SELECT password_hash, username, display_name FROM users WHERE id = $1', [req.user!.id]);
   if (uRes.rowCount === 0) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
@@ -215,8 +273,12 @@ router.post('/master-key/set', requireRole('owner'), async (req: AuthedRequest, 
 router.get('/:projectId/prices', async (req: Request, res: Response) => {
   const projectId = Number(req.params.projectId);
   if (!Number.isInteger(projectId) || projectId <= 0) return res.status(400).json({ error: 'Geçersiz proje.' });
-  const prices = await ensureProjectPrices(projectId);
-  res.json({ items: prices });
+  const [prices, pRes] = await Promise.all([
+    ensureProjectPrices(projectId),
+    pool.query('SELECT type FROM projects WHERE id = $1', [projectId]),
+  ]);
+  const tpl = getSectorTemplate(pRes.rows[0]?.type);
+  res.json({ items: prices, sector_template: tpl });
 });
 
 router.put('/:projectId/prices', requireRole('owner'), async (req: Request, res: Response) => {
@@ -271,6 +333,7 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
   ]);
 
   if (!project) return res.status(404).json({ error: 'Proje bulunamadı.' });
+  const tpl = getSectorTemplate(project.type);
 
   const activeLocksByPole = new Map<number, Set<string>>();
   const lockDetailsByPole = new Map<number, any[]>();
@@ -303,15 +366,17 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
       activeLocksByPole,
       blockedByParcel,
       parcelNote: blk ? blk.summary_text || '' : '',
+      enforcePrevAssetOrder: tpl.enforce_prev_asset_order,
+      enforceCantonStringing: tpl.enforce_canton_stringing,
     });
     const locks = lockDetailsByPole.get(pidx) || [];
     const lastLock = locks.length > 0 ? locks[locks.length - 1] : null;
     const poleLockSet = activeLocksByPole.get(pidx) || new Set<string>();
     const erSub = evaluateErectionSubProgress(poleLockSet);
     const lockByStage = new Map<string, any>(locks.map((l: any) => [l.stage, l]));
-    const erSteps = ERECTION_SUB_STAGES.map((s) => {
+    const erSteps = tpl.erection_sub_stages.map((s) => {
       const lk = lockByStage.get(s.key) || (poleLockSet.has('erection') ? lockByStage.get('erection') : null);
-      const subLines = computeErectionSubStageEntries(p.spec, s.key, prices);
+      const subLines = computeSubErectionEntriesForProject(tpl.id, p.spec, s.key, prices);
       const subAmount = Math.round(subLines.reduce((acc, ln) => acc + ln.total_amount, 0) * 100) / 100;
       return {
         ...s,
@@ -322,10 +387,13 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
     });
 
     const isErectionSubStep = check.nextStage === 'erection' && erSub.next_sub != null;
+    const nextSectorSub = isErectionSubStep
+      ? tpl.erection_sub_stages.find((s) => s.key === erSub.next_sub!.key) || erSub.next_sub!
+      : null;
     const nextPreview = isErectionSubStep
-      ? computeErectionSubStageEntries(p.spec, erSub.next_sub!.key, prices)
+      ? computeSubErectionEntriesForProject(tpl.id, p.spec, erSub.next_sub!.key, prices)
       : check.nextStage
-        ? computeTeiasStageEntries(p.spec, check.nextStage, prices)
+        ? computeEntriesForProject(tpl.id, p.spec, check.nextStage, prices)
         : [];
     const nextPreviewTotal = Math.round(nextPreview.reduce((s, l) => s + l.total_amount, 0) * 100) / 100;
 
@@ -336,12 +404,14 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
       locks,
       last_lock: lastLock,
       current_stage: lastLock ? lastLock.stage : 'none',
-      current_stage_label: lastLock ? getStageLabelTr(lastLock.stage) : 'Başlanmadı',
+      current_stage_label: lastLock
+        ? (tpl.stage_labels[lastLock.stage as LedgerStage] || getStageLabelTr(lastLock.stage))
+        : 'Başlanmadı',
       next_stage: check.nextStage,
-      next_stage_label: isErectionSubStep
-        ? `Montaj · ${erSub.next_sub!.label} (%${erSub.next_sub!.weight_pct})`
+      next_stage_label: isErectionSubStep && nextSectorSub
+        ? `Montaj · ${nextSectorSub.label} (%${nextSectorSub.weight_pct})`
         : check.nextStage
-          ? STAGE_LABELS_TR[check.nextStage]
+          ? tpl.stage_labels[check.nextStage] || STAGE_LABELS_TR[check.nextStage]
           : null,
       can_advance: check.allowed,
       block_reason: check.blockReason || null,
@@ -357,9 +427,10 @@ router.get('/:projectId/poles', async (req: Request, res: Response) => {
 
   res.json({
     project,
+    sector_template: tpl,
     stages: ORDERED_STAGES,
-    stage_labels: STAGE_LABELS_TR,
-    erection_sub_stages: ERECTION_SUB_STAGES,
+    stage_labels: tpl.stage_labels,
+    erection_sub_stages: tpl.erection_sub_stages,
     poles: items,
   });
 });
@@ -494,12 +565,15 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
   );
   const blk = parcelBlockers[poleIdx];
 
+  const tpl = getSectorTemplate(project.type);
   const check = evaluatePoleNextStage({
     poleIdx,
     allPoles: poles.map((p: any) => ({ idx: Number(p.idx), name: p.name, pole_function: p.spec.pole_function })),
     activeLocksByPole,
     blockedByParcel: blk?.severity === 'izinsiz',
     parcelNote: blk ? blk.summary_text || '' : '',
+    enforcePrevAssetOrder: tpl.enforce_prev_asset_order,
+    enforceCantonStringing: tpl.enforce_canton_stringing,
   });
 
   if (!check.allowed || !check.nextStage) {
@@ -510,15 +584,15 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
   const u = userRes.rows[0] || { id: req.user!.id, username: 'kullanici', display_name: '', role: req.user!.role };
   const lockerName = u.display_name || u.username;
 
-  // Montaj aşamasındaysak 5 alt aşama (Sevkiyat %10 -> Ayak %25 -> Gövde %30 -> Konsol %20 -> Tork %15) üzerinden ilerle
+  // Montaj aşamasındaysak sektörün 5 alt aşaması üzerinden oransal ilerle
   const poleLockSet = activeLocksByPole.get(poleIdx) || new Set<string>();
   const erSub = mainStage === 'erection' ? evaluateErectionSubProgress(poleLockSet) : null;
   const subStep = erSub?.next_sub || null;
   const stageToLock = subStep ? subStep.key : mainStage;
   const isFinalErectionSub = subStep?.key === 'erection_torque';
   const lines = subStep
-    ? computeErectionSubStageEntries(targetPole.spec, subStep.key, prices)
-    : computeTeiasStageEntries(targetPole.spec, mainStage, prices);
+    ? computeSubErectionEntriesForProject(tpl.id, targetPole.spec, subStep.key, prices)
+    : computeEntriesForProject(tpl.id, targetPole.spec, mainStage, prices);
 
   const client = await pool.connect();
   try {
@@ -717,7 +791,7 @@ router.post('/:projectId/daily/:workDate/seal', requireRole('owner'), async (req
 
 // ---------- FAIL-SAFE MASTER KEY MÜDAHALESİ (YALNIZCA ANA KULLANICI / OWNER) ----------
 
-router.post('/:projectId/master-override', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
+router.post('/:projectId/master-override', requireRole('owner'), sensitiveLimiter, async (req: AuthedRequest, res: Response) => {
   const projectId = Number(req.params.projectId);
   if (!Number.isInteger(projectId) || projectId <= 0) return res.status(400).json({ error: 'Geçersiz proje.' });
 

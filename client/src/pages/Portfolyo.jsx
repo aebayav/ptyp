@@ -5,7 +5,14 @@ import { api } from '../api';
 import Modal from '../components/Modal';
 import { fmtMoney, fmtDate, useProjects } from '../utils';
 
-const TYPE_LABELS = { enh: 'ENH', tm: 'Trafo Merkezi', trafo: 'Trafo Merkezi', ges: 'GES', res: 'RES' };
+const TYPE_LABELS = {
+  enh: 'ENH (TEİAŞ)',
+  tm: 'Trafo Merkezi',
+  trafo: 'Trafo Merkezi',
+  edas: 'EDAŞ / TEDAŞ',
+  ges: 'GES (Güneş)',
+  res: 'RES (Rüzgar)',
+};
 const EMPTY_PROJ = { name: '', type: 'enh', capacity: '', employer: '', contract_no: '', start_date: '', end_date: '' };
 
 // Portföy genel bakış: tüm projeler tek tabloda — ilerleme, saha, hakediş ve uyarılar.
@@ -255,12 +262,13 @@ export default function Portfolyo() {
             </div>
             <div className="form-row">
               <div className="field">
-                <label>Proje Tipi</label>
+                <label>Proje / Sektör Şablonu</label>
                 <select value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}>
-                  <option value="enh">ENH (Enerji Nakil Hattı)</option>
+                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
+                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
+                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
+                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
                   <option value="tm">Trafo Merkezi (TM)</option>
-                  <option value="ges">GES</option>
-                  <option value="res">RES</option>
                 </select>
               </div>
               <div className="field">

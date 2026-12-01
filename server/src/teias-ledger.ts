@@ -270,8 +270,18 @@ export function evaluatePoleNextStage(params: {
   activeLocksByPole: Map<number, Set<string>>;
   blockedByParcel?: boolean;
   parcelNote?: string;
+  enforcePrevAssetOrder?: boolean;
+  enforceCantonStringing?: boolean;
 }): StageTransitionCheck {
-  const { poleIdx, allPoles, activeLocksByPole, blockedByParcel = false, parcelNote = '' } = params;
+  const {
+    poleIdx,
+    allPoles,
+    activeLocksByPole,
+    blockedByParcel = false,
+    parcelNote = '',
+    enforcePrevAssetOrder = true,
+    enforceCantonStringing = true,
+  } = params;
   const myLocks = activeLocksByPole.get(poleIdx) || new Set<string>();
 
   // Sıradaki henüz kilitlenmemiş ilk aşamayı bul
@@ -312,7 +322,7 @@ export function evaluatePoleNextStage(params: {
   const pos = sortedPoles.findIndex((p) => p.idx === poleIdx);
 
   // 3. Önceki direk gidişatı kuralı (Temel ve Montajda önceki direk en az Kazı/Temel aşamasını geçmiş olmalı)
-  if (pos > 0 && (nextStage === 'erection' || nextStage === 'fittings')) {
+  if (enforcePrevAssetOrder && pos > 0 && (nextStage === 'erection' || nextStage === 'fittings')) {
     const prevPole = sortedPoles[pos - 1];
     const prevLocks = activeLocksByPole.get(prevPole.idx) || new Set<string>();
     const reqPrevStage: LedgerStage = nextStage === 'erection' ? 'foundation' : 'erection';
@@ -327,7 +337,7 @@ export function evaluatePoleNextStage(params: {
 
   // 4. Tel Çekimi için Kanton Kilidi: bu direğin içinde olduğu gergi kantonundaki
   //    (Durdurucu / Köşe Durdurucu / Nihayet arası) TÜM direklerin Hırdavat aşaması kilitli olmalı.
-  if (nextStage === 'stringing' && pos >= 0) {
+  if (enforceCantonStringing && nextStage === 'stringing' && pos >= 0) {
     let startPos = pos;
     while (startPos > 0) {
       const fn = sortedPoles[startPos].pole_function || 'tasiyici';
