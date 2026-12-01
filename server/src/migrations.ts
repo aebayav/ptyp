@@ -890,6 +890,25 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 15,
+    name: 'user_token_version',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
+      `);
+    },
+  },
+  {
+    id: 16,
+    name: 'ledger_prev_hash_chain',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE daily_hakedis_ledger
+          ADD COLUMN IF NOT EXISTS prev_hash TEXT NOT NULL DEFAULT 'GENESIS';
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# PTYP İzole Demo Sunucusu Kurulum Betiği (Turguz VPS)
+# PTYP İzole Demo Sunucusu Kurulum Betiği
 # Canlı ptyp (port 3000, DB: ptyp) servisine KESİNLİKLE dokunmaz.
 # Çalıştırma: sudo bash ~/ptyp/scripts/setup-demo-vps.sh
 set -euo pipefail
 
-APP_DIR="/home/turguz/ptyp"
+APP_USER="${APP_USER:-${SUDO_USER:-ptyp}}"
+APP_DIR="${APP_DIR:-/home/${APP_USER}/ptyp}"
 PROD_ENV="${APP_DIR}/server/.env"
 DEMO_ENV="${APP_DIR}/server/.env.demo"
-DEMO_UPLOADS="/home/turguz/ptyp-demo-uploads"
+DEMO_UPLOADS="${DEMO_UPLOADS:-/home/${APP_USER}/ptyp-demo-uploads}"
 DEMO_PORT="${DEMO_PORT:-3001}"
 DEMO_DB="${DEMO_DB:-ptyp_demo}"
 
@@ -39,7 +40,7 @@ fi
 # 3. Ayrı upload klasörü ve server/.env.demo oluştur
 echo "[2/5] İzole demo yapılandırması yazılıyor (${DEMO_ENV})..."
 mkdir -p "${DEMO_UPLOADS}/pole-photos" "${DEMO_UPLOADS}/docs"
-chown -R turguz:turguz "${DEMO_UPLOADS}"
+chown -R "${APP_USER}:${APP_USER}" "${DEMO_UPLOADS}"
 
 JWT_DEMO=$(node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
 cat > "$DEMO_ENV" <<EOF
@@ -56,12 +57,12 @@ JWT_SECRET=${JWT_DEMO}
 PTYP_ADMIN_USERNAME=demo-yonetici
 PTYP_ADMIN_PASSWORD=demo1234
 EOF
-chown turguz:turguz "$DEMO_ENV"
+chown "${APP_USER}:${APP_USER}" "$DEMO_ENV"
 chmod 600 "$DEMO_ENV"
 
 # 4. Demo verisini yükle
 echo "[3/5] Örnek ENH & TM demo verileri yükleniyor..."
-sudo -u turguz bash -c "cd '${APP_DIR}' && PTYP_ENV_FILE='${DEMO_ENV}' node server/dist/scripts/seed-demo.js --reset"
+sudo -u "${APP_USER}" bash -c "cd '${APP_DIR}' && PTYP_ENV_FILE='${DEMO_ENV}' node server/dist/scripts/seed-demo.js --reset"
 
 # 5. Ayrı systemd servisi (ptyp-demo.service) oluştur ve başlat
 echo "[4/5] ptyp-demo.service kuruluyor (port ${DEMO_PORT})..."
@@ -71,7 +72,7 @@ Description=PTYP — Demo Ortamı (İzole, Port ${DEMO_PORT})
 After=network.target postgresql.service
 
 [Service]
-User=turguz
+User=${APP_USER}
 WorkingDirectory=${APP_DIR}
 Environment=NODE_ENV=production
 Environment=PTYP_ENV_FILE=${DEMO_ENV}
@@ -93,5 +94,4 @@ echo "  Canlı ptyp servisi : $(systemctl is-active ptyp)"
 echo "  Demo servisi       : $(systemctl is-active ptyp-demo)"
 echo "  Demo API yanıtı    : $(curl -s http://127.0.0.1:${DEMO_PORT}/api/auth/mode)"
 echo ""
-echo "Hazır! Şimdi Turguz Panel -> Sunucular -> ptyp -> Yayınlar bölümünden"
-echo "Port ${DEMO_PORT} için bir yayın ekleyin (ör. ad: ptyp-demo -> https://ptyp-demo.turguz.app)."
+echo "Hazır! Reverse proxy üzerinden Port ${DEMO_PORT} için bir alan adı yayınlayabilirsiniz (ör. https://demo.example.com)."

@@ -485,8 +485,10 @@ export function computeErectionSubStageEntries(
     .filter((x): x is ComputedLedgerLine => x !== null);
 }
 
-/** Günlük defter satırı için değiştirilemezlik SHA-256 özeti üretir. */
-export function buildLedgerEntryHash(payload: {
+export const LEDGER_GENESIS_HASH = 'GENESIS';
+
+export interface LedgerHashPayload {
+  prev_hash?: string;
   project_id: number;
   work_date: string;
   pole_idx: number;
@@ -497,9 +499,87 @@ export function buildLedgerEntryHash(payload: {
   total_amount: number;
   entry_type: string;
   locked_by: number | null;
-}): string {
-  const raw = JSON.stringify(payload);
-  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
+}
+
+/** Günlük defter satırı için önceki kayda zincirli (prev_hash) SHA-256 özeti üretir. */
+export function buildLedgerEntryHash(payload: LedgerHashPayload): string {
+  const canonical = {
+    prev_hash: payload.prev_hash || LEDGER_GENESIS_HASH,
+    project_id: Number(payload.project_id),
+    work_date: String(payload.work_date).slice(0, 10),
+    pole_idx: Number(payload.pole_idx),
+    stage: String(payload.stage),
+    poz_code: String(payload.poz_code),
+    qty: Number(payload.qty),
+    unit_price: Number(payload.unit_price),
+    total_amount: Number(payload.total_amount),
+    entry_type: String(payload.entry_type),
+    locked_by: payload.locked_by != null ? Number(payload.locked_by) : null,
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 24);
+}
+
+export interface LedgerChainRow extends LedgerHashPayload {
+  id: number;
+  entry_hash: string;
+}
+
+export interface LedgerChainVerification {
+  valid: boolean;
+  checked_count: number;
+  head_hash: string;
+  broken_id: number | null;
+  reason: string | null;
+}
+
+/**
+ * Proje günlük hakediş defterindeki hash zincirini baştan sona (id ASC) doğrular.
+ * Her satırın hem prev_hash bağlantısını hem kendi SHA-256 özetini kontrol eder.
+ */
+export function verifyLedgerChain(rows: LedgerChainRow[]): LedgerChainVerification {
+  let expectedPrev = LEDGER_GENESIS_HASH;
+  for (const row of rows) {
+    const actualPrev = row.prev_hash || LEDGER_GENESIS_HASH;
+    if (actualPrev !== expectedPrev) {
+      return {
+        valid: false,
+        checked_count: rows.length,
+        head_hash: expectedPrev,
+        broken_id: Number(row.id),
+        reason: `Satır #${row.id} prev_hash uyuşmuyor (beklenen: ${expectedPrev}, kayıtlı: ${actualPrev}).`,
+      };
+    }
+    const recomputed = buildLedgerEntryHash({
+      prev_hash: actualPrev,
+      project_id: Number(row.project_id),
+      work_date: String(row.work_date).slice(0, 10),
+      pole_idx: Number(row.pole_idx),
+      stage: String(row.stage),
+      poz_code: String(row.poz_code),
+      qty: Number(row.qty),
+      unit_price: Number(row.unit_price),
+      total_amount: Number(row.total_amount),
+      entry_type: String(row.entry_type),
+      locked_by: row.locked_by != null ? Number(row.locked_by) : null,
+    });
+    if (recomputed !== row.entry_hash) {
+      return {
+        valid: false,
+        checked_count: rows.length,
+        head_hash: expectedPrev,
+        broken_id: Number(row.id),
+        reason: `Satır #${row.id} içerik özeti (entry_hash) bozulmuş — kayıt sonradan değiştirilmiş olabilir.`,
+      };
+    }
+    expectedPrev = row.entry_hash;
+  }
+  return {
+    valid: true,
+    checked_count: rows.length,
+    head_hash: expectedPrev,
+    broken_id: null,
+    reason: null,
+  };
 }
 
 /**

@@ -19,7 +19,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
           cache: npm
           cache-dependency-path: |
             server/package-lock.json
@@ -38,58 +38,74 @@ jobs:
         run: npm run build
 
   deploy:
-    name: Deploy (Turguz VPS)
+    name: Deploy (Production)
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      # Sır yoksa dağıtım sessizce atlanır (ilk kuruluma kadar kırmızı X önlenir)
+      # Sırlar yoksa dağıtım sessizce atlanır (test + build yine geçer)
       - id: check
-        name: Dağıtım anahtarı var mı?
+        name: Dağıtım sırları tanımlı mı?
         run: |
-          if [ -n "$SSH_KEY" ]; then
+          if [ -n "$SSH_KEY" ] && [ -n "$TARGET" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          TARGET: ${{ secrets.DEPLOY_TARGET }}
 
       - uses: webfactory/ssh-agent@v0.9.0
         if: steps.check.outputs.ready == 'true'
         with:
           ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
 
-      - name: Bilinen ana bilgisayarlar (jump + VPS)
+      - name: Bilinen ana bilgisayarlar (known_hosts)
         if: steps.check.outputs.ready == 'true'
         run: |
           mkdir -p ~/.ssh
-          ssh-keyscan -H ssh.turguz.app >> ~/.ssh/known_hosts 2>/dev/null || true
-          ssh-keyscan -H 162.55.66.41 >> ~/.ssh/known_hosts 2>/dev/null || true
+          chmod 700 ~/.ssh
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          elif [ -n "$JUMP_HOST" ]; then
+            ssh-keyscan -H "$JUMP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          fi
+          chmod 600 ~/.ssh/known_hosts
+        env:
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          JUMP_HOST: ${{ secrets.DEPLOY_JUMP_HOST }}
 
       - name: Dağıt — git pull, build, restart, sağlık kontrolü
         if: steps.check.outputs.ready == 'true'
+        env:
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_JUMP_HOST: ${{ secrets.DEPLOY_JUMP_HOST }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+          DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
-            -J ssh.turguz.app turguz@ptyp 'set -e
-          cd ~/ptyp
+          STRICT_OPT="${DEPLOY_KNOWN_HOSTS:+yes}"
+          APP_DIR="${DEPLOY_APP_DIR:-~/ptyp}"
+          SSH_ARGS=(-o "StrictHostKeyChecking=${STRICT_OPT:-accept-new}" -o BatchMode=yes)
+          if [ -n "$DEPLOY_JUMP_HOST" ]; then
+            SSH_ARGS+=(-J "$DEPLOY_JUMP_HOST")
+          fi
+          ssh "${SSH_ARGS[@]}" "$DEPLOY_TARGET" "set -e
+          cd ${APP_DIR}
           git fetch -q origin
           git reset --hard origin/main -q
           git log --oneline -1
           npm run build
           sudo -n systemctl restart ptyp
-          sudo -n systemctl restart ocr || echo "::warning::OCR servisi yeniden başlatılamadı (sudoers kapsamı dışı olabilir)"
-          # Sağlık kontrolü: sabit bekleme yerine 60 sn boyunca yokla
-          for i in $(seq 1 30); do
-            if systemctl is-active --quiet ptyp; then echo "ptyp: aktif"; break; fi
+          sudo -n systemctl restart ocr || echo '::warning::OCR servisi yeniden başlatılamadı (sudoers kapsamı dışı olabilir)'
+          for i in \$(seq 1 30); do
+            if systemctl is-active --quiet ptyp; then echo 'ptyp: aktif'; break; fi
             sleep 2
           done
           systemctl is-active ptyp
-          # OCR servisi ayakta mı? (failures 3 değilse uyar ama dağıtımı kırmayıp log bas)
-          systemctl is-active ocr || (echo "::warning::OCR servisi yeniden başladıktan sonra aktif değil — sunucuda systemctl status ocr ile kontrol edin"; journalctl -u ocr -n 30 --no-pager || true)'
+          systemctl is-active ocr || echo '::warning::OCR servisi aktif değil — sunucuda systemctl status ocr ile kontrol edin'"
 
       - name: Anahtar yok — dağıtım atlandı
         if: steps.check.outputs.ready == 'false'
         run: |
-          echo "::warning::DEPLOY_SSH_KEY sırrı tanımlı değil — dağıtım ATLANDI (testler geçti). Repo ayarları → Secrets → Actions → DEPLOY_SSH_KEY ekleyin."
-          echo "DEPLOY_SSH_KEY sırrı tanımlı değil; testler geçti, dağıtım atlandı."
+          echo "::warning::DEPLOY_SSH_KEY veya DEPLOY_TARGET sırrı tanımlı değil — dağıtım ATLANDI (testler geçti)."

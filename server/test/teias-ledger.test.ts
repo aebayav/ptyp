@@ -9,6 +9,8 @@ import {
   ERECTION_SUB_STAGES,
   evaluateErectionSubProgress,
   evaluatePoleNextStage,
+  LEDGER_GENESIS_HASH,
+  verifyLedgerChain,
   verifyMasterKey,
 } from '../src/teias-ledger';
 import {
@@ -117,6 +119,63 @@ describe('verifyMasterKey & buildLedgerEntryHash', () => {
       locked_by: 1,
     });
     expect(h1).toHaveLength(24);
+  });
+
+  it('verifies a valid prev_hash chain and detects mid-chain tampering', () => {
+    const base1 = {
+      prev_hash: LEDGER_GENESIS_HASH,
+      project_id: 1,
+      work_date: '2026-11-30',
+      pole_idx: 1,
+      stage: 'excavation',
+      poz_code: 'TEIAS-KAZI-TOP',
+      qty: 40,
+      unit_price: 580,
+      total_amount: 23200,
+      entry_type: 'normal',
+      locked_by: 1,
+    };
+    const h1 = buildLedgerEntryHash(base1);
+
+    const base2 = {
+      prev_hash: h1,
+      project_id: 1,
+      work_date: '2026-12-01',
+      pole_idx: 1,
+      stage: 'foundation',
+      poz_code: 'TEIAS-BETON-C30',
+      qty: 28,
+      unit_price: 4950,
+      total_amount: 138600,
+      entry_type: 'normal',
+      locked_by: 1,
+    };
+    const h2 = buildLedgerEntryHash(base2);
+
+    const ok = verifyLedgerChain([
+      { id: 1, ...base1, entry_hash: h1 },
+      { id: 2, ...base2, entry_hash: h2 },
+    ]);
+    expect(ok.valid).toBe(true);
+    expect(ok.checked_count).toBe(2);
+    expect(ok.head_hash).toBe(h2);
+
+    // Tamper with row 1 amount without recomputing chain -> caught on row 1
+    const tamperedContent = verifyLedgerChain([
+      { id: 1, ...base1, total_amount: 999999, entry_hash: h1 },
+      { id: 2, ...base2, entry_hash: h2 },
+    ]);
+    expect(tamperedContent.valid).toBe(false);
+    expect(tamperedContent.broken_id).toBe(1);
+
+    // Tamper with row 1 AND recompute row 1 hash -> caught on row 2 via prev_hash mismatch!
+    const forgedH1 = buildLedgerEntryHash({ ...base1, total_amount: 999999 });
+    const tamperedLink = verifyLedgerChain([
+      { id: 1, ...base1, total_amount: 999999, entry_hash: forgedH1 },
+      { id: 2, ...base2, entry_hash: h2 },
+    ]);
+    expect(tamperedLink.valid).toBe(false);
+    expect(tamperedLink.broken_id).toBe(2);
   });
 });
 

@@ -13,11 +13,13 @@ import {
   evaluateErectionSubProgress,
   evaluatePoleNextStage,
   getStageLabelTr,
+  LEDGER_GENESIS_HASH,
   LedgerStage,
   ORDERED_STAGES,
   PoleSpec,
   STAGE_LABELS_TR,
   UnitPriceRow,
+  verifyLedgerChain,
   verifyMasterKey,
 } from '../teias-ledger';
 import {
@@ -610,8 +612,16 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
     const lockId = lockIns.rows[0].id;
 
     const insertedLedger: any[] = [];
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('ledger_chain_' || $1::text))`, [projectId]);
+    const prevRes = await client.query(
+      `SELECT entry_hash FROM daily_hakedis_ledger WHERE project_id = $1 ORDER BY id DESC LIMIT 1`,
+      [projectId]
+    );
+    let prevHash: string = prevRes.rows[0]?.entry_hash || LEDGER_GENESIS_HASH;
+
     for (const ln of lines) {
       const hash = buildLedgerEntryHash({
+        prev_hash: prevHash,
         project_id: projectId,
         work_date: workDate,
         pole_idx: poleIdx,
@@ -628,8 +638,8 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
            project_id, work_date, pole_idx, pole_name, stage,
            poz_code, item_name, unit, qty, unit_price, total_amount,
            entry_type, ref_lock_id, locked_by, locked_by_name, locked_by_role,
-           entry_hash, spec_snapshot
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'normal',$12,$13,$14,$15,$16,$17::jsonb)
+           prev_hash, entry_hash, spec_snapshot
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'normal',$12,$13,$14,$15,$16,$17,$18::jsonb)
          RETURNING *`,
         [
           projectId,
@@ -647,10 +657,12 @@ router.post('/:projectId/poles/:poleIdx/advance', async (req: AuthedRequest, res
           u.id,
           lockerName,
           u.role,
+          prevHash,
           hash,
           JSON.stringify(targetPole.spec),
         ]
       );
+      prevHash = hash;
       insertedLedger.push(r.rows[0]);
     }
 
@@ -876,10 +888,18 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
         [idsToRevert]
       );
       const revDate = todayIso();
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('ledger_chain_' || $1::text))`, [projectId]);
+      const prevRes = await client.query(
+        `SELECT entry_hash FROM daily_hakedis_ledger WHERE project_id = $1 ORDER BY id DESC LIMIT 1`,
+        [projectId]
+      );
+      let prevHash: string = prevRes.rows[0]?.entry_hash || LEDGER_GENESIS_HASH;
+
       for (const ol of origLines.rows) {
         const revQty = -Math.abs(Number(ol.qty || 0));
         const revAmt = -Math.abs(Number(ol.total_amount || 0));
         const hash = buildLedgerEntryHash({
+          prev_hash: prevHash,
           project_id: projectId,
           work_date: revDate,
           pole_idx: poleIdx,
@@ -896,8 +916,8 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
              project_id, work_date, pole_idx, pole_name, stage,
              poz_code, item_name, unit, qty, unit_price, total_amount,
              entry_type, ref_lock_id, locked_by, locked_by_name, locked_by_role,
-             entry_hash, override_reason, spec_snapshot
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'reversal',$12,$13,$14,$15,$16,$17,$18::jsonb)`,
+             prev_hash, entry_hash, override_reason, spec_snapshot
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'reversal',$12,$13,$14,$15,$16,$17,$18,$19::jsonb)`,
           [
             projectId,
             revDate,
@@ -914,11 +934,13 @@ router.post('/:projectId/master-override', requireRole('owner'), async (req: Aut
             user.id,
             actorName,
             user.role,
+            prevHash,
             hash,
             reason,
             JSON.stringify(ol.spec_snapshot || {}),
           ]
         );
+        prevHash = hash;
       }
 
       const newStatus = lastMainLock ? lastMainLock.stage : 'none';
@@ -1090,6 +1112,22 @@ router.post('/:projectId/generate-monthly', requireRole('owner'), async (req: Au
   } finally {
     client.release();
   }
+});
+
+// ---------- HASH ZİNCİRİ DOĞRULAMA (TAMPER-EVIDENT AUDIT) ----------
+
+router.get('/:projectId/verify-chain', requireRole('owner'), async (req: Request, res: Response) => {
+  const projectId = Number(req.params.projectId);
+  if (!Number.isInteger(projectId) || projectId <= 0) return res.status(400).json({ error: 'Geçersiz proje.' });
+  const { rows } = await pool.query(
+    `SELECT id, project_id, work_date::text AS work_date, pole_idx, stage, poz_code,
+            qty, unit_price, total_amount, entry_type, locked_by, prev_hash, entry_hash
+     FROM daily_hakedis_ledger
+     WHERE project_id = $1
+     ORDER BY id ASC`,
+    [projectId]
+  );
+  res.json(verifyLedgerChain(rows));
 });
 
 // ---------- MASTER KEY DENETİM İZİ ----------

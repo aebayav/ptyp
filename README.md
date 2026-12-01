@@ -31,7 +31,7 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | İş Takibi & Güzergah | İş grupları, görevler, ağırlıklı ilerleme, harita |
 | Kamulaştırma | Açıklık bazında parsel/malik/irtifak/bedel takibi; izinsiz parseller haritada kırmızı ve saha kilidi |
 | Plan & Gerçekleşme | Ağırlıklı ilerlemeden otomatik S-eğrisi + Gantt + gecikme uyarısı |
-| Günlük Hakediş Defteri & Aylık Hakediş | Değişiklik tespit edilebilir (*tamper-evident*) günlük hakediş kayıtları (SHA-256 satır özeti), 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, tek tık aylık hakediş oluşturma |
+| Günlük Hakediş Defteri & Aylık Hakediş | Değişiklik tespit edilebilir (*tamper-evident*) SHA-256 hash-zincirli (`prev_hash`) günlük hakediş defteri ve `/verify-chain` doğrulama API'si, 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, tek tık aylık hakediş oluşturma |
 | Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli) |
 | Keşif (BOQ) | DTL belgesinden otomatik keşif özeti — düzenlenebilir kalemler, Excel çıktısı |
 | Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
