@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
-import { sensitiveLimiter } from '../security';
 import { computePoleParcelBlockers, syncWorkGroupsFromSaha } from '../work-plan-generator';
 import {
   buildDefaultPoleSpec,
@@ -247,7 +246,7 @@ router.get('/master-key/status', requireRole('owner'), async (req: AuthedRequest
   });
 });
 
-router.post('/master-key/set', requireRole('owner'), sensitiveLimiter, async (req: AuthedRequest, res: Response) => {
+router.post('/master-key/set', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
   const newKey = String(req.body?.new_master_key || '').trim();
   const currentPassword = String(req.body?.current_password || '');
   if (newKey.length < 8) {
@@ -791,7 +790,7 @@ router.post('/:projectId/daily/:workDate/seal', requireRole('owner'), async (req
 
 // ---------- FAIL-SAFE MASTER KEY MÜDAHALESİ (YALNIZCA ANA KULLANICI / OWNER) ----------
 
-router.post('/:projectId/master-override', requireRole('owner'), sensitiveLimiter, async (req: AuthedRequest, res: Response) => {
+router.post('/:projectId/master-override', requireRole('owner'), async (req: AuthedRequest, res: Response) => {
   const projectId = Number(req.params.projectId);
   if (!Number.isInteger(projectId) || projectId <= 0) return res.status(400).json({ error: 'Geçersiz proje.' });
 
