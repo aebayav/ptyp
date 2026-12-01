@@ -31,7 +31,7 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | İş Takibi & Güzergah | İş grupları, görevler, ağırlıklı ilerleme, harita |
 | Kamulaştırma | Açıklık bazında parsel/malik/irtifak/bedel takibi; izinsiz parseller haritada kırmızı ve saha kilidi |
 | Plan & Gerçekleşme | Ağırlıklı ilerlemeden otomatik S-eğrisi + Gantt + gecikme uyarısı |
-| Günlük Hakediş Defteri & Aylık Hakediş | Değiştirilemez günlük hakediş kayıtları (SHA-256 hash), 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, tek tık aylık hakediş oluşturma |
+| Günlük Hakediş Defteri & Aylık Hakediş | Değişiklik tespit edilebilir (*tamper-evident*) günlük hakediş kayıtları (SHA-256 satır özeti), 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, tek tık aylık hakediş oluşturma |
 | Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli) |
 | Keşif (BOQ) | DTL belgesinden otomatik keşif özeti — düzenlenebilir kalemler, Excel çıktısı |
 | Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
@@ -40,7 +40,6 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
 | Dokümanlar | Pafta, DTL revizyonları ve onay yazıları — projeye bağlı, revizyonlu, dosyalı |
 | Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; izole `DEMO_MODE=true` tek tık 3 rol girişi |
-| İhale Kutusu | EKAP ihale duyuruları — tarayıcıda tek tıklamalık tarama; teslim tarihli liste, değişim uyarıları |
 
 Tedarikçiler kendi portalında yalnızca açık malzemeleri ve kendi tekliflerini görür.
 
@@ -57,15 +56,8 @@ Tedarikçiler kendi portalında yalnızca açık malzemeleri ve kendi teklifleri
 
 `.github/workflows/ci-cd.yml`:
 
-- **Her push / PR'de:** bağımlılıklar (`npm ci`), vitest testleri (parser + tip eşleştirme + DATE regresyonları), server + client build.
-- **main'e push'ta (testler geçerse):** Turguz VPS'e dağıtım — `git reset --hard origin/main` → `npm run build` → `sudo -n systemctl restart ptyp` → `is-active` sağlık kontrolü.
-
-Gereksinimler:
-
-1. GitHub repo ayarları → Secrets and variables → Actions → **`DEPLOY_SSH_KEY`** sırrı: `C:\Users\abaya\.ssh\id_ed25519` dosyasının içeriği (jump-host'a kayıtlı anahtar; şifresiz olmalı).
-2. Sunucuda `/etc/sudoers.d/ptyp-ci` — `turguz` kullanıcısına yalnızca `systemctl restart/is-active ptyp` için NOPASSWD yetkisi (dar kapsam, `visudo -c` ile doğrulanmış).
-
-Sır tanımlı değilken dağıtım adımı sessizce atlanır (testler yine koşar); sır eklendikten sonraki ilk push tam döngüyü çalıştırır.
+- **Her push / PR'de:** bağımlılıklar (`npm ci`), Vitest testleri ve server + client build çalıştırılır.
+- **Opsiyonel otomatik dağıtım:** İlgili GitHub Actions deploy secret'ları tanımlandığında testler geçerse hedef sunucuya dağıtım yapılır; tanımlı değilse yalnızca test ve build adımları çalışır.
 
 ## Proje yapısı
 
@@ -168,32 +160,6 @@ npm --prefix client run mobile:android  # Android Studio'da aç
 özelliklerinin (En Yakın Direk, mesafe doğrulaması) çalışması için** Android projesini
 yeniden ürettikten sonra `client/android-overrides/` içindeki izin dosyalarını kopyalayın
 (ayrıntılar: `client/android-overrides/README.md`).
-
-## İhale Kutusu (EKAP izleme)
-
-EKAP, arama API'sini Cloudflare Turnstile ile korur ve tarayıcı otomasyonunu
-(dürüst headless/headful dahi) reddeder. Bu yüzden tarama sunucuda,
-**sizin giriş yapılı EKAP oturum çerezinizle** düz HTTP üzerinden yapılır —
-günde bir kez, en fazla 5 sorgu × 3 sayfa (nazik hacim).
-
-**Kurulum (bir kez):**
-
-1. Tarayıcıda `ekapv2.kik.gov.tr`'i açın, **firma hesabınızla giriş yapın**.
-2. **F12 → Network** → herhangi bir isteğe tıklayın → **Request Headers** →
-   `cookie:` satırının tamamını kopyalayın.
-3. PTYP **İhale Kutusu** sayfasındaki forma yapıştırıp kaydedin.
-4. **"Şimdi Tara"** ile test edin: "X yeni, Y değişen" mesajı kutuyu doldurur.
-
-**Günlük akış:** `deploy/ptyp-ihale-monitor.timer` (systemd) her sabah 06:00'da
-taramayı koşturur; elle tetikleme de mümkündür.
-
-- Sorguları İhale Kutusu'ndaki formdan yönetin (en fazla 5 aktif).
-- İhale tarihi değişirse (erteleme) veya durum değişirse (iptal/düzeltme) kayıt
-  yeniden okunmamış işaretlenir.
-- Çerez süresi dolarsa tarama hatası **"oturumu yenile"** der → EKAP'e tekrar
-  giriş yapıp yeni çerezi aynı forma kaydedin.
-- **"tarama uyuyor"** çipi (İhale Kutusu + Portföy) son başarılı taramadan
-  48 saat geçince yanar.
 
 ## Karanlık / aydınlık tema
 
