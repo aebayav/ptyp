@@ -1260,6 +1260,28 @@ tr.best td {
   border-color: #9b1c1c;
 }
 
+.btn-soft-accent {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent-ink);
+}
+
+.btn-soft-accent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+
+.btn-danger-soft {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--red);
+}
+
+.btn-danger-soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 16%, transparent);
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+
 .btn-success {
   color: var(--green);
 }
@@ -2147,32 +2169,76 @@ tr.late-row td {
   font-size: 13px;
 }
 
+.pole-list-card {
+  padding: 8px 20px;
+}
+
 .pole-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 12px;
-  align-items: flex-start;
-  padding: 12px 0;
+  padding: 16px 4px;
   border-bottom: 1px solid var(--row-border);
+  transition: background-color 140ms var(--ease);
 }
 
 .pole-row:last-child {
   border-bottom: none;
 }
 
+.pole-row-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+}
+
 .pole-info {
-  min-width: 160px;
+  flex: 1;
+  min-width: 240px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   font-size: 13px;
+}
+
+.pole-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--soft-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.pole-lock-warn {
+  font-size: 12px;
+  color: var(--accent-ink);
+  margin-top: 2px;
 }
 
 .pole-actions {
   display: flex;
   gap: 8px;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
+  flex-shrink: 0;
+  max-width: 52%;
+}
+
+.pole-actions .btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 8px;
 }
 
 .pole-actions select {
@@ -2184,6 +2250,24 @@ tr.late-row td {
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
+}
+
+@media (max-width: 1040px) {
+  .pole-row-main {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pole-info {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .pole-actions {
+    width: 100%;
+    max-width: none;
+    justify-content: flex-start;
+  }
 }
 
 .pole-note {
@@ -2568,15 +2652,17 @@ tr.late-row td {
     color: var(--accent-ink);
     background: var(--accent-soft);
   }
+  .pole-list-card {
+    padding: 4px 12px;
+  }
   .pole-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 12px 8px;
+    gap: 10px;
+    padding: 14px 2px;
   }
   .pole-actions {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 8px;
   }
   .pole-actions select {
     flex: 1;

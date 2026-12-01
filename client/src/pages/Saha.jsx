@@ -1250,12 +1250,12 @@ export default function Saha() {
                     {data.canton_readiness.cantons.map((c) => {
                       const borderCol =
                         c.readiness_status === 'blocked'
-                          ? '#dc2626'
+                          ? 'var(--red)'
                           : c.readiness_status === 'pending_permit'
-                            ? '#d97706'
+                            ? 'var(--amber)'
                             : c.readiness_status === 'ready_for_stringing' || c.readiness_status === 'completed'
-                              ? '#16a34a'
-                              : '#2563eb';
+                              ? 'var(--green)'
+                              : 'var(--blue)';
                       return (
                         <button
                           key={c.index}
@@ -1290,7 +1290,7 @@ export default function Saha() {
                 <div ref={mapDivRef} className="saha-map" />
               </div>
 
-              <div className="card" style={{ padding: '10px 14px' }}>
+              <div className="card pole-list-card">
                 {filteredPoles.map((p) => {
                   const st = statuses[p.status] || statuses.none;
                   const lp = ledgerPolesByIdx[Number(p.idx)];
@@ -1305,30 +1305,27 @@ export default function Saha() {
                     <div key={p.idx} id={`pole-row-${p.idx}`} className={`pole-row ${flashIdx === p.idx ? 'flash' : ''}`}>
                       <div className="pole-row-main">
                         <div className="pole-info">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <b style={{ fontSize: 14 }}>{p.name}</b>
-                            <span
-                              className="badge"
-                              style={{ background: st.color, color: '#fff', fontSize: 11 }}
-                            >
-                              {st.label}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <b style={{ fontSize: 15 }}>{p.name}</b>
+                            <span className="pole-status-badge">
+                              <span className="status-dot" style={{ background: st.color }} aria-hidden="true" />
+                              <span>{st.label}</span>
                             </span>
                             {metaParts.length > 0 && (
-                              <span className="muted" style={{ fontSize: 12 }}>
+                              <span className="muted" style={{ fontSize: 12.5 }}>
                                 {metaParts.join(' · ')}
                               </span>
                             )}
                             {p.parcel_blocker && (
                               <span
                                 className={`badge ${p.parcel_blocker.severity === 'izinsiz' ? 'badge-red' : 'badge-amber'}`}
-                                style={{ fontSize: 10.5 }}
                               >
                                 {p.parcel_blocker.summary_text}
                               </span>
                             )}
                           </div>
                           {lp?.last_lock && (
-                            <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                               Kilitleyen: <strong>{lp.last_lock.locked_by_name}</strong> ·{' '}
                               {new Date(lp.last_lock.locked_at).toLocaleString('tr-TR', {
                                 day: '2-digit',
@@ -1340,15 +1337,15 @@ export default function Saha() {
                             </div>
                           )}
                           {lp && !lp.can_advance && lp.next_stage && lp.block_reason && (
-                            <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>
+                            <div className="pole-lock-warn">
                               Kilitli ({lp.next_stage_label}): {lp.block_reason}
                             </div>
                           )}
                           {lp?.erection_sub && (lp.next_stage === 'erection' || (lp.erection_sub.progress_pct > 0 && lp.erection_sub.progress_pct < 100)) && (
                             <div style={{ marginTop: 6, maxWidth: 420 }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
                                 <span className="muted">Montaj alt aşamaları (5 adım)</span>
-                                <strong style={{ fontFamily: 'var(--font-mono)' }}>%{lp.erection_sub.progress_pct}</strong>
+                                <strong className="mono">%{lp.erection_sub.progress_pct}</strong>
                               </div>
                               <div className="progress-track mini">
                                 <div className="progress-fill" style={{ width: `${lp.erection_sub.progress_pct}%` }} />
@@ -1356,17 +1353,17 @@ export default function Saha() {
                             </div>
                           )}
                           {p.note && (
-                            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
                               {p.note}
                             </div>
                           )}
                         </div>
 
-                        <div className="pole-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
+                        <div className="pole-actions">
                           {lp?.next_stage ? (
                             <button
                               type="button"
-                              className={lp.can_advance ? 'btn btn-sm btn-accent' : 'btn btn-sm'}
+                              className={lp.can_advance ? 'btn btn-soft-accent' : 'btn'}
                               disabled={!lp.can_advance || advancingIdx === p.idx}
                               title={lp.can_advance ? `${lp.next_stage_label} aşamasını kilitle ve günlük hakedişe işle` : lp.block_reason || 'Kilitli'}
                               onClick={() => advancePoleStage(lp)}
@@ -1374,16 +1371,16 @@ export default function Saha() {
                               {advancingIdx === p.idx
                                 ? 'Kilitleniyor…'
                                 : lp.can_advance
-                                  ? `${lp.next_stage_label} Kilitle`
-                                  : `${lp.next_stage_label} (Kilitli)`}
+                                  ? `${lp.next_stage_label} kilitle`
+                                  : `${lp.next_stage_label} (kilitli)`}
                             </button>
                           ) : (
-                            <span className="badge badge-green">Tüm Aşamalar Kilitli</span>
+                            <span className="badge badge-green">Tüm aşamalar kilitli</span>
                           )}
                           {lp?.erection_sub && (lp.next_stage === 'erection' || lp.erection_sub.progress_pct > 0) && (
                             <button
                               type="button"
-                              className="btn btn-sm"
+                              className="btn"
                               onClick={() => {
                                 setErectionNote('');
                                 setErectionModalIdx(p.idx);
@@ -1395,7 +1392,7 @@ export default function Saha() {
                           {lp?.spec && (
                             <button
                               type="button"
-                              className="btn btn-sm"
+                              className="btn"
                               onClick={() => setSpecModal({ pole: p, spec: { ...lp.spec } })}
                             >
                               Tertibat
@@ -1403,15 +1400,15 @@ export default function Saha() {
                           )}
                           <button
                             type="button"
-                            className="btn btn-sm"
+                            className="btn"
                             onClick={() => openCaptureModal(p)}
                           >
-                            {p.photos.length > 0 ? `Kanıt (${p.photos.length})` : 'Kanıt Ekle'}
+                            {p.photos.length > 0 ? `Kanıt (${p.photos.length})` : 'Kanıt ekle'}
                           </button>
                           {isOwner && lp?.last_lock && (
                             <button
                               type="button"
-                              className="btn btn-sm btn-danger"
+                              className="btn btn-danger-soft"
                               title="Ana kullanıcı fail-safe: Master Key ile son aşamayı geri al"
                               onClick={() => {
                                 setOverrideErr(null);
@@ -2749,8 +2746,8 @@ export default function Saha() {
                     style={{
                       padding: '10px 12px',
                       borderRadius: 8,
-                      border: `1px solid ${st.done ? '#16a34a' : isNext ? 'var(--accent)' : 'var(--border)'}`,
-                      background: st.done ? 'rgba(22,163,74,0.06)' : 'var(--soft-bg)',
+                      border: `1px solid ${st.done ? 'var(--green)' : isNext ? 'var(--accent)' : 'var(--border)'}`,
+                      background: st.done ? 'var(--best-bg)' : 'var(--soft-bg)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2782,7 +2779,7 @@ export default function Saha() {
                         />
                         <button
                           type="button"
-                          className="btn btn-sm btn-accent"
+                          className="btn btn-sm btn-soft-accent"
                           disabled={!lp.can_advance || advancingIdx === lp.idx}
                           onClick={() => advancePoleStage(lp, erectionNote)}
                         >
