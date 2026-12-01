@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../api';
 import Modal from '../components/Modal';
-import { fmtMoney, fmtDate, useProjects } from '../utils';
+import { fmtMoney, fmtDate, useProjects, useSectorOptions } from '../utils';
 
 const TYPE_LABELS = {
   enh: 'ENH (TEİAŞ)',
@@ -19,6 +19,7 @@ const EMPTY_PROJ = { name: '', type: 'enh', capacity: '', employer: '', contract
 // Satır sıralaması sunucudan gelir (uyarı çok → ilerleme yüksek).
 export default function Portfolyo() {
   const { setProjectId, reload: reloadProjects } = useProjects();
+  const { options: sectorOptions, defaultSector } = useSectorOptions();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -34,7 +35,7 @@ export default function Portfolyo() {
     try {
       const created = await api.post('/api/projects', form);
       setNewOpen(false);
-      setForm(EMPTY_PROJ);
+      setForm({ ...EMPTY_PROJ, type: defaultSector });
       if (created?.id) setProjectId(created.id);
       if (reloadProjects) reloadProjects();
       await load();
@@ -264,11 +265,9 @@ export default function Portfolyo() {
               <div className="field">
                 <label>Proje / Sektör Şablonu</label>
                 <select value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}>
-                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
-                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
-                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
-                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
-                  <option value="tm">Trafo Merkezi (TM)</option>
+                  {sectorOptions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
                 </select>
               </div>
               <div className="field">

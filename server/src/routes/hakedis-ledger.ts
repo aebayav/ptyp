@@ -27,9 +27,10 @@ import {
 } from '../teias-catalog';
 import {
   computeSectorStageEntries,
+  getEnabledSectors,
+  getEnabledSectorTemplates,
   getSectorTemplate,
   ProjectSectorType,
-  SECTOR_TEMPLATES,
 } from '../sector-templates';
 
 const router = Router();
@@ -231,7 +232,12 @@ router.get('/teias-catalog', (_req: Request, res: Response) => {
 // ---------- SEKTÖR ŞABLONLARI (ENH, TM, EDAŞ, GES, RES) ----------
 
 router.get('/sector-templates', (_req: Request, res: Response) => {
-  res.json({ templates: Object.values(SECTOR_TEMPLATES) });
+  const enabled = getEnabledSectors();
+  res.json({
+    templates: getEnabledSectorTemplates(),
+    enabled_sectors: enabled,
+    default_sector: enabled[0],
+  });
 });
 
 // ---------- MASTER KEY YÖNETİMİ (YALNIZCA ANA KULLANICI / OWNER) ----------

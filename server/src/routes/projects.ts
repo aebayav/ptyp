@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { requireAuth, requireRole } from '../auth';
 import { toDateOrNull } from '../dates';
+import { getEnabledSectors } from '../sector-templates';
 
 const router = Router();
 
@@ -25,8 +26,9 @@ router.use(requireRole('owner'));
 
 // Yeni proje (şantiye)
 router.post('/', async (req: Request, res: Response) => {
+  const enabledSectors = getEnabledSectors();
   const name = String(req.body?.name || '').trim();
-  const type = String(req.body?.type || 'enh').trim();
+  const type = String(req.body?.type || enabledSectors[0] || 'enh').trim();
   const capacity = String(req.body?.capacity || '').trim();
   const employer = String(req.body?.employer || '').trim();
   const contract_no = String(req.body?.contract_no || '').trim();
@@ -35,8 +37,9 @@ router.post('/', async (req: Request, res: Response) => {
 
   if (!name) return res.status(400).json({ error: 'Proje adı zorunludur.' });
   
-  const validTypes = ['enh', 'tm', 'edas', 'ges', 'res'];
-  if (!validTypes.includes(type)) return res.status(400).json({ error: 'Geçersiz proje tipi.' });
+  if (!enabledSectors.includes(type as any)) {
+    return res.status(400).json({ error: `Bu kurulumda '${type}' sektör şablonu etkin değil.` });
+  }
 
   const dup = await pool.query('SELECT 1 FROM projects WHERE lower(name) = lower($1)', [name]);
   if (dup.rowCount) return res.status(400).json({ error: `"${name}" adında bir proje zaten var.` });
@@ -51,8 +54,9 @@ router.post('/', async (req: Request, res: Response) => {
 // Proje adı değiştir
 router.put('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
+  const enabledSectors = getEnabledSectors();
   const name = String(req.body?.name || '').trim();
-  const type = String(req.body?.type || 'enh').trim();
+  const type = String(req.body?.type || enabledSectors[0] || 'enh').trim();
   const capacity = String(req.body?.capacity || '').trim();
   const employer = String(req.body?.employer || '').trim();
   const contract_no = String(req.body?.contract_no || '').trim();
@@ -61,8 +65,9 @@ router.put('/:id', async (req: Request, res: Response) => {
 
   if (!name) return res.status(400).json({ error: 'Proje adı zorunludur.' });
   
-  const validTypes = ['enh', 'tm', 'edas', 'ges', 'res'];
-  if (!validTypes.includes(type)) return res.status(400).json({ error: 'Geçersiz proje tipi.' });
+  if (!enabledSectors.includes(type as any)) {
+    return res.status(400).json({ error: `Bu kurulumda '${type}' sektör şablonu etkin değil.` });
+  }
 
   const existing = await pool.query('SELECT 1 FROM projects WHERE id = $1', [id]);
   if (existing.rowCount === 0) return res.status(404).json({ error: 'Proje bulunamadı.' });

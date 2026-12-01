@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import Modal from '../components/Modal';
-import { fmtDate, useProjects } from '../utils';
+import { fmtDate, useProjects, useSectorOptions } from '../utils';
 
 const TYPE_LABELS = {
   enh: 'ENH (TEİAŞ)',
@@ -25,6 +25,7 @@ const EMPTY_FORM = {
 
 export default function Projects() {
   const { setProjectId, reload: reloadGlobalProjects } = useProjects();
+  const { options: sectorOptions, defaultSector } = useSectorOptions();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -51,7 +52,7 @@ export default function Projects() {
   }, []);
 
   function openNew() {
-    setForm(EMPTY_FORM);
+    setForm({ ...EMPTY_FORM, type: defaultSector });
     setFormError(null);
     setModal({ mode: 'new' });
   }
@@ -222,11 +223,9 @@ export default function Projects() {
               <div className="field">
                 <label>Proje / Sektör Şablonu</label>
                 <select value={form.type} onChange={setField('type')}>
-                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
-                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
-                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
-                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
-                  <option value="tm">Trafo Merkezi (TM)</option>
+                  {sectorOptions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
                 </select>
               </div>
               <div className="field">

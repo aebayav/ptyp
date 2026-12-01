@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, apiDownload } from '../api';
-import { fmtDate, today, useProjects, StatusBadge } from '../utils';
+import { fmtDate, today, useProjects, useSectorOptions, StatusBadge } from '../utils';
 import Modal from '../components/Modal';
 import RouteMap from './RouteMap';
 
@@ -82,6 +82,7 @@ function ProgressBar({ value, mini }) {
 
 export default function WorkTracking() {
   const { projects, projectId, setProjectId, reloadProjects: loadProjects } = useProjects();
+  const { options: sectorOptions, defaultSector } = useSectorOptions();
   const [groups, setGroups] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
@@ -252,7 +253,7 @@ export default function WorkTracking() {
 
   function resetProjForm() {
     setProjName('');
-    setProjType('enh');
+    setProjType(defaultSector);
     setProjCapacity('');
     setProjEmployer('');
     setProjContractNo('');
@@ -974,11 +975,9 @@ export default function WorkTracking() {
               <div className="field">
                 <label>Proje / Sektör Şablonu</label>
                 <select value={projType} onChange={(e) => setProjType(e.target.value)}>
-                  <option value="enh">TEİAŞ ENH (154 / 380 kV)</option>
-                  <option value="edas">EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)</option>
-                  <option value="ges">GES — Güneş Enerjisi Santrali EPC</option>
-                  <option value="res">RES — Rüzgar Enerjisi Santrali EPC</option>
-                  <option value="tm">Trafo Merkezi (TM)</option>
+                  {sectorOptions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
                 </select>
               </div>
             </div>

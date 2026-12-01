@@ -19,6 +19,7 @@ import {
 import {
   computeSectorErectionSubStageEntries,
   computeSectorStageEntries,
+  getEnabledSectors,
   getSectorStageLabel,
   getSectorTemplate,
   SECTOR_TEMPLATES,
@@ -207,6 +208,11 @@ describe('Çoklu Sektör Şablon Motoru (EDAŞ / GES / RES)', () => {
     expect(getSectorTemplate('edas').enforce_canton_stringing).toBe(true);
     expect(getSectorTemplate('ges').enforce_canton_stringing).toBe(false);
     expect(getSectorTemplate('res').enforce_canton_stringing).toBe(false);
+
+    // ENABLED_SECTORS env filter
+    expect(getEnabledSectors(undefined)).toEqual(['enh', 'edas', 'ges', 'res', 'tm']);
+    expect(getEnabledSectors('ges, res')).toEqual(['ges', 'res']);
+    expect(getEnabledSectors('enh,edas,invalid')).toEqual(['enh', 'edas']);
   });
 
   it('prices EDAŞ concrete pole, rock excavation, and OG stringing with TEDAS poz codes', () => {

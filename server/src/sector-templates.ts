@@ -185,6 +185,30 @@ export const SECTOR_TEMPLATES: Record<ProjectSectorType, SectorTemplate> = {
   },
 };
 
+export const ALL_SECTOR_IDS: readonly ProjectSectorType[] = ['enh', 'edas', 'ges', 'res', 'tm'];
+
+/**
+ * Ortam değişkeni (`ENABLED_SECTORS`, örn. `"enh,edas,tm"` veya `"ges,res"`) ile
+ * bu kurulumda izin verilen sektörleri döndürür. Boş/tanımsız ise tüm 5 sektör aktiftir.
+ */
+export function getEnabledSectors(envValue: string | undefined = process.env.ENABLED_SECTORS): ProjectSectorType[] {
+  const raw = String(envValue || '').trim();
+  if (!raw) return [...ALL_SECTOR_IDS];
+  const validSet = new Set<string>(ALL_SECTOR_IDS);
+  const parsed: ProjectSectorType[] = [];
+  for (const part of raw.split(',')) {
+    const id = part.trim().toLowerCase();
+    if (validSet.has(id) && !parsed.includes(id as ProjectSectorType)) {
+      parsed.push(id as ProjectSectorType);
+    }
+  }
+  return parsed.length > 0 ? parsed : [...ALL_SECTOR_IDS];
+}
+
+export function getEnabledSectorTemplates(envValue: string | undefined = process.env.ENABLED_SECTORS): SectorTemplate[] {
+  return getEnabledSectors(envValue).map((id) => SECTOR_TEMPLATES[id]);
+}
+
 export function getSectorTemplate(projectType?: string | null): SectorTemplate {
   const key = String(projectType || 'enh').toLowerCase().trim() as ProjectSectorType;
   return SECTOR_TEMPLATES[key] || SECTOR_TEMPLATES.enh;

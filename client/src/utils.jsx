@@ -217,3 +217,36 @@ export function okumaBilgisi(d) {
   if (unc > 0) s += ` · ${unc} satır düşük güven`;
   return s;
 }
+
+const DEFAULT_SECTOR_OPTIONS = [
+  { id: 'enh', name: 'TEİAŞ ENH (154 / 380 kV)' },
+  { id: 'edas', name: 'EDAŞ / TEDAŞ Dağıtım (OG/AG · Köşk · Yeraltı)' },
+  { id: 'ges', name: 'GES — Güneş Enerjisi Santrali EPC' },
+  { id: 'res', name: 'RES — Rüzgar Enerjisi Santrali EPC' },
+  { id: 'tm', name: 'Trafo Merkezi (TM)' },
+];
+
+let _cachedSectorOptions = null;
+
+export function useSectorOptions() {
+  const [options, setOptions] = useState(_cachedSectorOptions || DEFAULT_SECTOR_OPTIONS);
+
+  useEffect(() => {
+    if (_cachedSectorOptions) return;
+    let alive = true;
+    api
+      .get('/api/ledger/sector-templates')
+      .then((res) => {
+        if (!alive || !Array.isArray(res?.templates) || !res.templates.length) return;
+        const mapped = res.templates.map((t) => ({ id: t.id, name: t.name }));
+        _cachedSectorOptions = mapped;
+        setOptions(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return { options, defaultSector: options[0]?.id || 'enh' };
+}
