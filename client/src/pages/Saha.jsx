@@ -122,6 +122,7 @@ export default function Saha() {
 
   // Kilitli Aşama, TEİAŞ Direk Tertibatı & Master Key Fail-Safe
   const [ledgerPolesByIdx, setLedgerPolesByIdx] = useState({});
+  const [sectorTpl, setSectorTpl] = useState(null);
   const [advancingIdx, setAdvancingIdx] = useState(null);
   const [specModal, setSpecModal] = useState(null); // { pole, spec }
   const [specSaving, setSpecSaving] = useState(false);
@@ -266,6 +267,7 @@ export default function Saha() {
         map[Number(lp.idx)] = lp;
       }
       setLedgerPolesByIdx(map);
+      setSectorTpl(res?.sector_template || null);
     } catch {
       /* çevrimdışıyken mevcut durum korunur */
     }
@@ -274,8 +276,9 @@ export default function Saha() {
   async function advancePoleStage(lp, customNote = '') {
     if (!lp || !lp.can_advance || !lp.next_stage) return;
     const tl = Number(lp.next_stage_amount || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+    const assetName = sectorTpl?.asset_label || 'Direk';
     const ok = window.confirm(
-      `${lp.name} direğinde "${lp.next_stage_label}" aşaması kilitlenecek ve bugünün değiştirilemez hakediş defterine yaklaşık ${tl} TL olarak işlenecektir.\n\nOnaylıyor musunuz?`
+      `${lp.name} (${assetName}) — "${lp.next_stage_label}" aşaması kilitlenecek ve bugünün değiştirilemez hakediş defterine yaklaşık ${tl} TL olarak işlenecektir.\n\nOnaylıyor musunuz?`
     );
     if (!ok) return;
     setAdvancingIdx(lp.idx);
@@ -2716,7 +2719,7 @@ export default function Saha() {
         const steelTon = (Number(lp.spec?.steel_kg || 0) / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 3 });
         return (
           <Modal
-            title={`Direk Montaj Detayı — ${lp.name} (%${er.progress_pct})`}
+            title={`${sectorTpl?.stage_labels?.erection || 'Direk Montaj'} Detayı — ${lp.name} (%${er.progress_pct})`}
             onClose={() => setErectionModalIdx(null)}
           >
             <div style={{ marginBottom: 12, fontSize: 12.5 }}>
