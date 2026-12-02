@@ -87,6 +87,7 @@ export default function Planlama() {
 
   const gantt = useMemo(() => {
     if (!data?.groups?.length) return null;
+    if (!data?.groups?.length || !data?.summary) return null;
     const groups = data.groups.filter((g) => g.planned_start);
     if (!groups.length) return null;
     const min = groups.map((g) => g.planned_start).sort()[0];
@@ -97,7 +98,7 @@ export default function Planlama() {
     return { groups, min, max, pos, todayPos };
   }, [data]);
 
-  if (!data) {
+  if (!data || !data.summary) {
     return (
       <div>
         <div className="page-head">
