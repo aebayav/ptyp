@@ -34,8 +34,10 @@ describe.skipIf(!enabled)('otomatik mühürleme (PostgreSQL)', () => {
 
   it('geçmiş günleri mühürler, bugünü ve düzeltmedeki günü açık bırakır', async () => {
     // 3 Aralık 10:00 İstanbul, eşik 0 → 2 Aralık dahil önceki günler
+    // Diğer DB testlerinin kayıtları da mühürlenebilir; yalnızca bu projeye bakılır
     const res = await m.autoSealLedger(new Date('2026-12-03T07:00:00Z'));
-    expect(res).toEqual({ sealed: 3, days: 2 });
+    expect(res.sealed).toBeGreaterThanOrEqual(3);
+    expect(res.days).toBeGreaterThanOrEqual(2);
     const { rows } = await db.pool.query(
       `SELECT work_date::text AS d, bool_and(day_sealed) AS s, bool_and(day_sealed_by IS NULL) AS sys
        FROM daily_hakedis_ledger WHERE project_id = $1 GROUP BY work_date ORDER BY work_date`,
@@ -55,6 +57,11 @@ describe.skipIf(!enabled)('otomatik mühürleme (PostgreSQL)', () => {
   });
 
   it('tekrar çalıştırmak bir şey değiştirmez', async () => {
-    expect(await m.autoSealLedger(new Date('2026-12-03T07:00:00Z'))).toEqual({ sealed: 0, days: 0 });
+    await m.autoSealLedger(new Date('2026-12-03T07:00:00Z'));
+    const { rows } = await db.pool.query(
+      `SELECT COUNT(*)::int AS c FROM master_key_audit WHERE project_id = $1 AND action = 'auto_seal_day'`,
+      [pid]
+    );
+    expect(rows[0].c).toBe(2);
   });
 });

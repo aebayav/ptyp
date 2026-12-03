@@ -818,6 +818,70 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // Bildirimler: kural motorunun ürettiği uyarılar (dedupe_key ile tekil), kullanıcı
+    // bazlı okundu bilgisi ve günlük e-posta özetinin bir kez gönderilmesi için kilit.
+    id: 18,
+    name: 'notifications',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email BOOLEAN NOT NULL DEFAULT true;
+
+        CREATE TABLE IF NOT EXISTS notifications (
+          id           SERIAL PRIMARY KEY,
+          dedupe_key   TEXT NOT NULL UNIQUE,
+          kind         TEXT NOT NULL,
+          severity     TEXT NOT NULL DEFAULT 'warning',
+          project_id   INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+          title        TEXT NOT NULL,
+          body         TEXT NOT NULL DEFAULT '',
+          link         TEXT NOT NULL DEFAULT '',
+          content_hash TEXT NOT NULL DEFAULT '',
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+          resolved_at  TIMESTAMPTZ
+        );
+        CREATE INDEX IF NOT EXISTS idx_notifications_open ON notifications(resolved_at, severity);
+
+        CREATE TABLE IF NOT EXISTS notification_reads (
+          notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+          user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          read_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (notification_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS notification_digests (
+          digest_date DATE PRIMARY KEY,
+          sent_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+          recipients  INTEGER NOT NULL DEFAULT 0,
+          alert_count INTEGER NOT NULL DEFAULT 0,
+          error       TEXT NOT NULL DEFAULT ''
+        );
+      `);
+    },
+  },
+  {
+    // Hava durumu: Open-Meteo günlük verisi önbelleği ve günlük rapora ölçülen
+    // rüzgar / yağış alanları (gecikme gerekçesi ve süre uzatımı için kayıt).
+    id: 19,
+    name: 'weather',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS weather_cache (
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          day        DATE NOT NULL,
+          data       JSONB NOT NULL,
+          fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (project_id, day)
+        );
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS wind_max_ms NUMERIC(5,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS gust_max_ms NUMERIC(5,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS precipitation_mm NUMERIC(6,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS weather_source TEXT NOT NULL DEFAULT 'manual';
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

@@ -37,6 +37,7 @@ import {
 import { AuthProvider, useAuth } from './AuthContext';
 import { api, setToken } from './api';
 import Modal from './components/Modal';
+import NotificationBell from './components/NotificationBell';
 import Dashboard from './pages/Dashboard';
 import Portfolyo from './pages/Portfolyo';
 import Projects from './pages/Projects';
@@ -396,6 +397,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
           <span>{roleLabel}</span>
         </Link>
         <div className="mobile-topbar-actions">
+          {(isOwner || isField) && <NotificationBell canRefresh={isOwner} />}
           <button
             type="button"
             className="topbar-icon-btn"
@@ -463,6 +465,11 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
               </>
             )}
           </button>
+          {(isOwner || isField) && (
+            <div className="sidebar-notif-wrap">
+              <NotificationBell className="sidebar-cmd-btn" showLabel={!collapsed} canRefresh={isOwner} />
+            </div>
+          )}
         </div>
 
         <nav className="sidebar-nav" aria-label="Ana menü">

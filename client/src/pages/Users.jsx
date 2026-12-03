@@ -8,6 +8,8 @@ const EMPTY_FORM = {
   password: '',
   role: 'supplier',
   supplier_id: '',
+  email: '',
+  notify_email: true,
 };
 
 export default function Users() {
@@ -21,6 +23,8 @@ export default function Users() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [mailStatus, setMailStatus] = useState(null);
+  const [mailMsg, setMailMsg] = useState(null);
 
   async function load() {
     try {
@@ -28,6 +32,7 @@ export default function Users() {
       const [u, s] = await Promise.all([api.get('/api/users'), api.get('/api/suppliers')]);
       setItems(u);
       setSuppliers(s);
+      api.get('/api/notifications/email-status').then(setMailStatus).catch(() => {});
     } catch (e) {
       setError(e.message);
     } finally {
@@ -52,6 +57,8 @@ export default function Users() {
       password: '',
       role: item.role,
       supplier_id: item.supplier_id == null ? '' : String(item.supplier_id),
+      email: item.email || '',
+      notify_email: item.notify_email !== false,
     });
     setFormError(null);
     setModal({ mode: 'edit', item });
@@ -89,6 +96,16 @@ export default function Users() {
     }
   }
 
+  async function sendTestEmail() {
+    setMailMsg(null);
+    try {
+      const r = await api.post('/api/notifications/test-email', {});
+      setMailMsg({ ok: true, text: `Deneme e-postası gönderildi: ${r.to}` });
+    } catch (e) {
+      setMailMsg({ ok: false, text: e.message });
+    }
+  }
+
   async function submitReset(e) {
     e.preventDefault();
     setSaving(true);
@@ -115,6 +132,31 @@ export default function Users() {
         <button className="btn btn-accent" onClick={openNew}>+ Yeni Kullanıcı</button>
       </div>
 
+      {mailStatus && (
+        <div className="card" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <strong>E-posta bildirimleri</strong>
+          {mailStatus.enabled ? (
+            <span className="badge badge-green">Açık</span>
+          ) : (
+            <span className="badge badge-gray">Kapalı (sunucuda SMTP ayarı yok)</span>
+          )}
+          {mailStatus.enabled && (
+            <span className="muted" style={{ fontSize: 13 }}>
+              Günlük özet {mailStatus.recipients} yöneticiye gider
+              {mailStatus.last_digest ? ` · son gönderim ${mailStatus.last_digest.split('-').reverse().join('.')}` : ''}
+            </span>
+          )}
+          {mailStatus.enabled && (
+            <button className="btn btn-sm" onClick={sendTestEmail} style={{ marginLeft: 'auto' }}>
+              Bana deneme e-postası gönder
+            </button>
+          )}
+          {mailMsg && (
+            <span style={{ flexBasis: '100%', fontSize: 13, color: mailMsg.ok ? 'var(--green)' : 'var(--red)' }}>{mailMsg.text}</span>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="error-banner">
           <span>Liste yüklenemedi: {error}</span>
@@ -132,6 +174,7 @@ export default function Users() {
                 <th>Kullanıcı Adı</th>
                 <th>Ad Soyad</th>
                 <th>Rol</th>
+                <th>E-posta</th>
                 <th>Bağlı Satıcı</th>
                 <th></th>
               </tr>
@@ -148,6 +191,16 @@ export default function Users() {
                       <span className="badge badge-green">Saha Ekibi</span>
                     ) : (
                       <span className="badge badge-amber">Satıcı</span>
+                    )}
+                  </td>
+                  <td>
+                    {u.email ? (
+                      <span title={u.notify_email ? 'Günlük özet açık' : 'Günlük özet kapalı'}>
+                        {u.email}
+                        {u.role === 'owner' && !u.notify_email && <span className="muted"> (özet kapalı)</span>}
+                      </span>
+                    ) : (
+                      <span className="muted">—</span>
                     )}
                   </td>
                   <td>{u.supplier_name || <span className="muted">—</span>}</td>
@@ -181,6 +234,24 @@ export default function Users() {
                 <label>Ad Soyad</label>
                 <input value={form.display_name} onChange={set('display_name')} placeholder="örn: Mehmet Demir" />
               </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label>E-posta</label>
+                <input type="email" value={form.email} onChange={set('email')} placeholder="örn: mehmet@firma.com" />
+              </div>
+              {form.role === 'owner' && (
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={form.notify_email}
+                      onChange={(e) => setForm((f) => ({ ...f, notify_email: e.target.checked }))}
+                    />
+                    Günlük bildirim özetini e-postayla al
+                  </label>
+                </div>
+              )}
             </div>
             <div className="field">
               <label>Şifre {modal.mode === 'edit' && <span className="muted">(boş bırakılırsa değişmez)</span>}</label>

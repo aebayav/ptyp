@@ -43,6 +43,16 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       OCR_URL: ${OCR_URL:-}
       EVDS_API_KEY: ${EVDS_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NOTIFY_DIGEST_HOUR: ${NOTIFY_DIGEST_HOUR:-7}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      WIND_CAUTION_MS: ${WIND_CAUTION_MS:-8}
+      WIND_STOP_MS: ${WIND_STOP_MS:-12}
       LEDGER_AUTOSEAL_HOUR: ${LEDGER_AUTOSEAL_HOUR:-0}
     volumes:
       - ptyp_uploads:/app/server/uploads

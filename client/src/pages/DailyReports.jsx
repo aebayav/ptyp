@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { fmtDate, today, useProjects } from '../utils';
 import Modal from '../components/Modal';
+import WindForecast, { RISK } from '../components/WindForecast';
 
 const WEATHER_LABELS = {
   '': '—',
@@ -41,7 +42,20 @@ const EMPTY_REPORT = {
   issues: '',
   crew: [],
   equipment: [],
+  wind_max_ms: '',
+  gust_max_ms: '',
+  precipitation_mm: '',
+  weather_source: 'manual',
 };
+
+// Sunucudaki windRisk ile aynı varsayılan eşikler (yalnızca tablo rozeti için)
+function riskOf(wind, gust) {
+  const w = Number(wind) || 0;
+  const g = Number(gust) || 0;
+  if (w >= 12 || g >= 18) return 'stop';
+  if (w >= 8 || g >= 12) return 'caution';
+  return 'ok';
+}
 
 export default function DailyReports() {
   const { user } = useAuth();
@@ -56,6 +70,8 @@ export default function DailyReports() {
   const [form, setForm] = useState(EMPTY_REPORT);
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [wxBusy, setWxBusy] = useState(false);
+  const [wxMsg, setWxMsg] = useState(null);
 
   async function loadReports() {
     if (projectId == null) {
@@ -81,9 +97,36 @@ export default function DailyReports() {
   const todayReport = useMemo(() => reports.find(r => r.report_date === today()), [reports]);
 
   function openNew() {
-    setForm({ ...EMPTY_REPORT, report_date: today() });
+    const f = { ...EMPTY_REPORT, report_date: today() };
+    setForm(f);
     setFormError(null);
+    setWxMsg(null);
     setModalMode('new');
+    fillWeather(f.report_date, true);
+  }
+
+  // Proje konumunun o günkü hava verisini (Open-Meteo) forma doldurur
+  async function fillWeather(date, silent = false) {
+    if (projectId == null || !date) return;
+    setWxBusy(true);
+    setWxMsg(null);
+    try {
+      const d = await api.get(`/api/weather/daily?project_id=${projectId}&date=${date}`);
+      setForm((f) => ({
+        ...f,
+        weather: d.weather,
+        temperature: d.temp_max ?? f.temperature,
+        wind_max_ms: d.wind_max_ms ?? '',
+        gust_max_ms: d.gust_max_ms ?? '',
+        precipitation_mm: d.precipitation_mm ?? '',
+        weather_source: 'open-meteo',
+      }));
+      setWxMsg({ ok: true, text: 'Hava verisi proje konumundan otomatik dolduruldu (Open-Meteo).' });
+    } catch (e) {
+      if (!silent) setWxMsg({ ok: false, text: e.message });
+    } finally {
+      setWxBusy(false);
+    }
   }
 
   async function openEdit(r, e) {
@@ -99,8 +142,13 @@ export default function DailyReports() {
         issues: data.issues || '',
         crew: data.crew || [],
         equipment: data.equipment || [],
+        wind_max_ms: data.wind_max_ms ?? '',
+        gust_max_ms: data.gust_max_ms ?? '',
+        precipitation_mm: data.precipitation_mm ?? '',
+        weather_source: data.weather_source || 'manual',
       });
       setFormError(null);
+      setWxMsg(null);
       setModalMode('edit');
     } catch (err) {
       alert('Rapor detayları alınamadı: ' + err.message);
@@ -157,6 +205,10 @@ export default function DailyReports() {
       temperature: Number(form.temperature),
       work_summary: form.work_summary,
       issues: form.issues,
+      wind_max_ms: form.wind_max_ms,
+      gust_max_ms: form.gust_max_ms,
+      precipitation_mm: form.precipitation_mm,
+      weather_source: form.weather_source,
       crew: form.crew.filter(c => Number(c.count) > 0),
       equipment: form.equipment.filter(eq => Number(eq.count) > 0),
     };
@@ -219,6 +271,8 @@ export default function DailyReports() {
         </div>
       )}
 
+      <WindForecast projectId={projectId} />
+
       {loading ? (
         <div className="empty">Yükleniyor…</div>
       ) : reports.length === 0 ? (
@@ -233,6 +287,7 @@ export default function DailyReports() {
                 <th>Tarih</th>
                 <th>Hava</th>
                 <th className="num">Sıcaklık</th>
+                <th>Rüzgar</th>
                 <th className="num">Personel</th>
                 <th className="num">Ekipman</th>
                 <th>İmalat / Notlar</th>
@@ -250,6 +305,20 @@ export default function DailyReports() {
                   <td style={{ fontWeight: 600 }}>{fmtDate(r.report_date)}</td>
                   <td>{WEATHER_LABELS[r.weather] || '—'}</td>
                   <td className="num">{r.temperature != null ? `${r.temperature} °C` : '—'}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {r.wind_max_ms != null ? (
+                      <>
+                        {r.wind_max_ms} / {r.gust_max_ms ?? '—'} m/s{' '}
+                        {riskOf(r.wind_max_ms, r.gust_max_ms) !== 'ok' && (
+                          <span className={`badge ${RISK[riskOf(r.wind_max_ms, r.gust_max_ms)].cls}`}>
+                            {RISK[riskOf(r.wind_max_ms, r.gust_max_ms)].label}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className="num"><span className="badge badge-blue">{r.total_crew}</span></td>
                   <td className="num"><span className="badge badge-gray">{r.total_equipment}</span></td>
                   <td className="muted" style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -294,6 +363,28 @@ export default function DailyReports() {
                 <input type="number" value={form.temperature} onChange={e => setF('temperature', e.target.value)} />
               </div>
             </div>
+            <div className="form-row">
+              <div className="field">
+                <label>Maks. rüzgar (m/s)</label>
+                <input type="number" step="0.1" min="0" value={form.wind_max_ms} onChange={e => { setF('wind_max_ms', e.target.value); setF('weather_source', 'manual'); }} />
+              </div>
+              <div className="field">
+                <label>Maks. hamle (m/s)</label>
+                <input type="number" step="0.1" min="0" value={form.gust_max_ms} onChange={e => { setF('gust_max_ms', e.target.value); setF('weather_source', 'manual'); }} />
+              </div>
+              <div className="field">
+                <label>Yağış (mm)</label>
+                <input type="number" step="0.1" min="0" value={form.precipitation_mm} onChange={e => { setF('precipitation_mm', e.target.value); setF('weather_source', 'manual'); }} />
+              </div>
+              <div className="field" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-sm" onClick={() => fillWeather(form.report_date)} disabled={wxBusy || !form.report_date}>
+                  {wxBusy ? 'Getiriliyor…' : 'Hava durumunu getir'}
+                </button>
+              </div>
+            </div>
+            {wxMsg && (
+              <div style={{ fontSize: 12.5, marginTop: -4, marginBottom: 8, color: wxMsg.ok ? 'var(--muted)' : 'var(--red)' }}>{wxMsg.text}</div>
+            )}
 
             <div style={{ marginTop: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -367,9 +458,16 @@ export default function DailyReports() {
 
       {modalMode === 'view' && currentReport && (
         <Modal title={`${fmtDate(currentReport.report_date)} - Günlük Rapor`} onClose={() => setModalMode(null)}>
-          <div style={{ display: 'flex', gap: 16, marginBottom: 20 }}>
+          <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap', alignItems: 'center' }}>
             <div><span className="muted">Hava:</span> {WEATHER_LABELS[currentReport.weather] || '—'}</div>
             <div><span className="muted">Sıcaklık:</span> {currentReport.temperature != null ? `${currentReport.temperature} °C` : '—'}</div>
+            {currentReport.wind_max_ms != null && (
+              <div><span className="muted">Rüzgar / hamle:</span> {currentReport.wind_max_ms} / {currentReport.gust_max_ms ?? '—'} m/s</div>
+            )}
+            {currentReport.precipitation_mm != null && (
+              <div><span className="muted">Yağış:</span> {currentReport.precipitation_mm} mm</div>
+            )}
+            {currentReport.weather_source === 'open-meteo' && <span className="badge badge-gray">Open-Meteo</span>}
           </div>
 
           <div style={{ display: 'flex', gap: 20, marginBottom: 20 }}>

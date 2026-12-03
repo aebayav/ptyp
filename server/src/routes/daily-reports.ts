@@ -12,6 +12,21 @@ const VALID_WEATHER = ['', 'acik', 'bulutlu', 'yagmurlu', 'firtina', 'kar', 'sis
 const VALID_CREW_ROLES = ['muhendis', 'tekniker', 'usta', 'isci', 'taseron', 'diger'];
 const VALID_EQUIPMENT_TYPES = ['vinc', 'kepce', 'kamyon', 'jenerator', 'kompressor', 'beton_pompasi', 'diger'];
 
+// Ölçülen hava alanları (Open-Meteo'dan otomatik doldurulur veya elle girilir)
+function weatherExtras(body: any) {
+  const num = (v: unknown, max: number) => {
+    if (v === '' || v == null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 10) / 10 : null;
+  };
+  return {
+    wind_max_ms: num(body?.wind_max_ms, 80),
+    gust_max_ms: num(body?.gust_max_ms, 120),
+    precipitation_mm: num(body?.precipitation_mm, 999),
+    weather_source: body?.weather_source === 'open-meteo' ? 'open-meteo' : 'manual',
+  };
+}
+
 // List reports for a project
 router.get('/', async (req: Request, res: Response) => {
   const pid = req.query.project_id;
@@ -49,6 +64,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 // Create report
 router.post('/', async (req: AuthedRequest, res: Response) => {
   const { project_id, weather, temperature, work_summary, issues, crew, equipment } = req.body;
+  const wx = weatherExtras(req.body);
   const report_date = toDateOrNull(req.body?.report_date, 'rapor tarihi');
 
   if (!Number.isInteger(project_id) || project_id <= 0) return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
@@ -66,9 +82,13 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     await client.query('BEGIN');
     
     const { rows } = await client.query(
-      `INSERT INTO daily_reports (project_id, report_date, weather, temperature, work_summary, issues, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [project_id, report_date, weather || '', Number(temperature) || 0, work_summary || '', issues || '', req.user?.id]
+      `INSERT INTO daily_reports (project_id, report_date, weather, temperature, work_summary, issues, created_by,
+                                  wind_max_ms, gust_max_ms, precipitation_mm, weather_source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      [
+        project_id, report_date, weather || '', Number(temperature) || 0, work_summary || '', issues || '', req.user?.id,
+        wx.wind_max_ms, wx.gust_max_ms, wx.precipitation_mm, wx.weather_source,
+      ]
     );
     const reportId = rows[0].id;
 
@@ -112,6 +132,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 router.put('/:id', async (req: AuthedRequest, res: Response) => {
   const id = Number(req.params.id);
   const { weather, temperature, work_summary, issues, crew, equipment } = req.body;
+  const wx = weatherExtras(req.body);
   const report_date = toDateOrNull(req.body?.report_date, 'rapor tarihi');
 
   const existing = await pool.query('SELECT * FROM daily_reports WHERE id = $1', [id]);
@@ -129,9 +150,13 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     await client.query('BEGIN');
     
     const { rows } = await client.query(
-      `UPDATE daily_reports SET report_date = $1, weather = $2, temperature = $3, work_summary = $4, issues = $5
-       WHERE id = $6 RETURNING *`,
-      [report_date, weather || '', Number(temperature) || 0, work_summary || '', issues || '', id]
+      `UPDATE daily_reports SET report_date = $1, weather = $2, temperature = $3, work_summary = $4, issues = $5,
+              wind_max_ms = $6, gust_max_ms = $7, precipitation_mm = $8, weather_source = $9
+       WHERE id = $10 RETURNING *`,
+      [
+        report_date, weather || '', Number(temperature) || 0, work_summary || '', issues || '',
+        wx.wind_max_ms, wx.gust_max_ms, wx.precipitation_mm, wx.weather_source, id,
+      ]
     );
 
     await client.query('DELETE FROM daily_report_crew WHERE report_id = $1', [id]);
