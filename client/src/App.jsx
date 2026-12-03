@@ -70,6 +70,7 @@ import TaseronPortal from './pages/TaseronPortal';
 import Maliyet from './pages/Maliyet';
 import Denetim from './pages/Denetim';
 import Asistan from './pages/Asistan';
+import { useInstanceMode } from './instanceMode';
 
 const OWNER_GROUPS = [
   {
@@ -305,6 +306,7 @@ function CommandPalette({ open, onClose, items }) {
 }
 
 function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
+  const instance = useInstanceMode();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -459,7 +461,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
             {!collapsed && (
               <div className="sidebar-brand-text">
                 <strong>PTYP</strong>
-                <span>ENH ve trafo</span>
+                <span>{instance.instance_label}</span>
               </div>
             )}
           </Link>
@@ -696,14 +698,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [installPrompt, setInstallPrompt] = useState(null);
-  const [demoMode, setDemoMode] = useState(false);
-
-  useEffect(() => {
-    api
-      .get('/api/auth/mode')
-      .then((m) => setDemoMode(Boolean(m?.demo_mode)))
-      .catch(() => {});
-  }, []);
+  const demoMode = useInstanceMode().demo_mode;
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);

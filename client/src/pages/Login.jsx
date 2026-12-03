@@ -81,11 +81,13 @@ export default function Login() {
   const [showServerCfg, setShowServerCfg] = useState(false);
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
   const [demoAccounts, setDemoAccounts] = useState([]);
+  const [instanceLabel, setInstanceLabel] = useState(null);
 
   useEffect(() => {
     api
       .get('/api/auth/mode')
       .then((m) => {
+        if (m?.enabled_sectors?.length && m.enabled_sectors.length < 5) setInstanceLabel(m.instance_label);
         if (m?.demo_mode && Array.isArray(m.demo_accounts)) {
           setDemoAccounts(m.demo_accounts);
         }
@@ -153,7 +155,7 @@ export default function Login() {
             <PtypMark />
             <span className="auth-wordmark">PTYP</span>
           </div>
-          <span className="auth-visual-spec">ENH · Trafo Merkezi</span>
+          <span className="auth-visual-spec">{instanceLabel || 'ENH · Trafo Merkezi'}</span>
         </div>
 
         <div>

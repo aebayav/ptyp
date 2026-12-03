@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../api';
 import { fmtMoney, fmtDate, StatusBadge, MATERIAL_STATUS } from '../utils';
+import { useInstanceMode } from '../instanceMode';
 
 export default function Dashboard() {
+  const instance = useInstanceMode();
   const [overview, setOverview] = useState(null);
   const [materials, setMaterials] = useState([]);
   const [quotes, setQuotes] = useState([]);
@@ -65,7 +67,7 @@ export default function Dashboard() {
       <div className="page-head">
         <div>
           <h1>Genel bakış</h1>
-          <p className="sub">ENH ve trafo projeleri genel durumu</p>
+          <p className="sub">{instance.instance_label} projeleri genel durumu</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link to="/portfoy" className="btn">Portföy</Link>
