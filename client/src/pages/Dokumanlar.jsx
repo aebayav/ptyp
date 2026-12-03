@@ -132,7 +132,12 @@ export default function Dokumanlar() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
-            <input ref={fileRef} type="file" required />
+            <input
+              ref={fileRef}
+              type="file"
+              required
+              accept=".pdf,.dwg,.dxf,.dwf,.xlsx,.xls,.docx,.doc,.csv,.txt,.jpg,.jpeg,.png,.tif,.tiff,.kmz,.kml,.zip,.rar,.7z"
+            />
             <button type="submit" className="btn btn-primary" disabled={busy || projectId == null}>
               Yükle
             </button>

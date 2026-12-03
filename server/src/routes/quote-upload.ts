@@ -6,16 +6,19 @@ import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import { pool } from '../db';
 import { detectQuotes, unmatchedLines } from '../quote-parser';
+import { assertContentMatches, extensionFilter } from '../upload-guard';
 
 const router = Router();
 
 // Dosya diske yazılmaz — bellekte parse edilir (en fazla 10 MB)
+const ALLOWED = new Set(['.pdf', '.xlsx', '.xls', '.docx', '.csv', '.txt']);
+const UNSUPPORTED_MSG = 'Desteklenmeyen dosya türü. PDF, Excel (xlsx/xls), Word (docx), CSV veya TXT yükleyin.';
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: extensionFilter([...ALLOWED], UNSUPPORTED_MSG),
 });
-
-const ALLOWED = new Set(['.pdf', '.xlsx', '.xls', '.docx', '.csv', '.txt']);
 
 async function fileToText(buffer: Buffer, ext: string): Promise<string> {
   if (ext === '.pdf') {
@@ -52,10 +55,9 @@ router.post('/quote-upload', upload.single('file'), async (req: Request, res: Re
 
     const ext = path.extname(req.file.originalname).toLowerCase();
     if (!ALLOWED.has(ext)) {
-      return res.status(400).json({
-        error: 'Desteklenmeyen dosya türü. PDF, Excel (xlsx/xls), Word (docx), CSV veya TXT yükleyin.',
-      });
+      return res.status(400).json({ error: UNSUPPORTED_MSG });
     }
+    assertContentMatches(req.file.buffer, req.file.originalname);
 
     let text: string;
     try {

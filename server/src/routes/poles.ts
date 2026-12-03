@@ -7,6 +7,7 @@ import { config } from '../config';
 import { requireAuth, requireRole } from '../auth';
 import { parseKmz, parseKmlText, routeLengthKm } from '../kmz-parser';
 import { importPolesForProject } from '../pole-importer';
+import { assertContentMatches, extensionFilter } from '../upload-guard';
 
 const router = Router();
 
@@ -18,7 +19,8 @@ if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+  fileFilter: extensionFilter(['.kmz', '.kml'], 'Lütfen KMZ (veya KML) dosyası yükleyin.'),
 });
 
 async function projectExists(id: number): Promise<boolean> {
@@ -66,6 +68,7 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
     if (ext !== '.kmz' && ext !== '.kml') {
       return res.status(400).json({ error: 'Lütfen KMZ (veya KML) dosyası yükleyin.' });
     }
+    assertContentMatches(req.file.buffer, req.file.originalname);
 
     let result;
     try {

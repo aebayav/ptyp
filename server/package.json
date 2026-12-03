@@ -11,20 +11,20 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.6.1",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.1",
-    "fast-xml-parser": "^4.5.1",
+    "fast-xml-parser": "^5.12.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
     "mammoth": "^1.8.0",
-    "multer": "^1.4.5-lts.2",
+    "multer": "^2.5.0",
     "pdf-parse": "^1.1.1",
     "pg": "^8.13.1",
     "qrcode": "^1.5.4",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",

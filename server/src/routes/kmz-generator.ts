@@ -17,6 +17,7 @@ import { callOcr, callOcrPreview, OcrCell } from '../ocr-client';
 import { buildKmz, formatPoleDisplayName, formatPoleDescription, isPortalPoint } from '../kmz-builder';
 import { importPolesForProject } from '../pole-importer';
 import { normalizeDtlRowTypes } from '../tower-types';
+import { assertContentMatches, extensionFilter } from '../upload-guard';
 
 function cleanPoleKey(name: string): string {
   const s = (name || '').trim().toUpperCase();
@@ -147,10 +148,27 @@ router.use(requireAuth, requireRole('owner'));
 const UPLOADS_DIR = config.uploadsDir;
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
+// Belge (Excel/PDF/TIFF) ve kalibrasyon için referans KMZ/KML
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+  fileFilter: extensionFilter(
+    ['.xlsx', '.xls', '.pdf', '.tif', '.tiff', '.kmz', '.kml'],
+    'Desteklenen biçimler: Excel (.xlsx/.xls), PDF, TIFF (.tif/.tiff); kalibrasyon için KMZ.'
+  ),
 });
+
+// multer'dan sonra: içerik uzantıyla uyuşmalı (sahte uzantılı dosyalar ayrıştırıcılara ulaşmasın)
+function verifyContent(req: Request, _res: Response, next: NextFunction): void {
+  if (req.file) {
+    try {
+      assertContentMatches(req.file.buffer, req.file.originalname);
+    } catch (e) {
+      return next(e);
+    }
+  }
+  next();
+}
 
 // OCR satırlarından direkleri çıkar; düşük güvenli satırları işaretle
 function polesFromOcr(ocr: { pages: { rows: OcrCell[][] }[] }): {
@@ -212,7 +230,7 @@ function fakeJobRes(): Response {
 }
 
 // PDF/TIFF ilk sayfa önizlemesi ve önerilen otomatik yön (OCR öncesi yön kontrolü adımı için)
-router.post('/preview', upload.single('file'), async (req: Request, res: Response) => {
+router.post('/preview', upload.single('file'), verifyContent, async (req: Request, res: Response) => {
   if (!req.file) return res.status(400).json({ error: 'Dosya yüklenmedi.' });
   const kind = detectDocumentKind(req.file.originalname);
   if (kind !== 'pdf' && kind !== 'tiff') {
@@ -229,7 +247,7 @@ router.post('/preview', upload.single('file'), async (req: Request, res: Respons
 // Excel/PDF/TIFF → parse → KMZ üret → (isteğe bağlı) projeye aktar.
 // Uzun işler (taranmış belge OCR'ı 2-5 dk) panel proxy'sini aşamadığı için
 // istek ANINDA 202 + job_id döner; iş kuyrukta koşar, istemci /job/:id yoklar.
-router.post('/parse', upload.single('file'), (req: Request, res: Response, next: NextFunction) => {
+router.post('/parse', upload.single('file'), verifyContent, (req: Request, res: Response, next: NextFunction) => {
   if (!req.file) return res.status(400).json({ error: 'Dosya yüklenmedi.' });
   const kind = detectDocumentKind(req.file.originalname);
   if (kind === 'unknown') {
@@ -586,7 +604,7 @@ async function parseHandler(req: Request, res: Response, next: NextFunction): Pr
 }
 
 // Referans KMZ ile proje güzergahını hizala (yerel şantiye gridi ofsetini öğren ve uygula)
-router.post('/calibrate', upload.single('file'), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/calibrate', upload.single('file'), verifyContent, async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Referans KMZ yüklenmedi.' });
     const projectId = Number(req.body?.project_id);

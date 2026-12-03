@@ -8,6 +8,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { pool } from '../db';
+import { IMAGE_MIME, UploadRejectedError, detectImageType } from '../upload-guard';
 import { config } from '../config';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
 import { POLE_STATUSES, poleNumberFromName, poleProgress } from '../pole-statuses';
@@ -41,7 +42,7 @@ const upload = multer({
   limits: { fileSize: 12 * 1024 * 1024, files: 6 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype && file.mimetype.startsWith('image/')) cb(null, true);
-    else cb(new Error('Yalnızca görsel dosyaları yüklenebilir.'));
+    else cb(new UploadRejectedError('Yalnızca görsel dosyaları yüklenebilir.'));
   },
 });
 
@@ -253,6 +254,10 @@ router.post('/:id/photos', upload.array('photos', 6), async (req: Request, res: 
 
     const files = (req.files as Express.Multer.File[]) || [];
     if (files.length === 0) return res.status(400).json({ error: 'Fotoğraf seçilmedi.' });
+    // MIME türü istemciden gelir ve sahtelenebilir: içeriğin gerçekten görsel olduğunu doğrula
+    if (files.some((f) => !detectImageType(f.buffer))) {
+      return res.status(400).json({ error: 'Yalnızca JPEG, PNG, WebP veya HEIC fotoğraf yüklenebilir.' });
+    }
 
     // Mevcut proje fotoğraflarının parmak izleri (mükerrer/kopya kontrolü için)
     const existingPhotosRes = await pool.query(
@@ -323,7 +328,9 @@ router.post('/:id/photos', upload.array('photos', 6), async (req: Request, res: 
         dtlRow,
       });
 
-      const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${path.basename(f.originalname || 'foto.jpg').replace(/[^A-Za-z0-9._-]/g, '_')}`;
+      // Uzantı her zaman içerikten tespit edilen türdür (ör. "x.html" adıyla gelen görsel → .jpg)
+      const baseName = path.parse(path.basename(f.originalname || 'foto')).name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+      const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${baseName || 'foto'}.${detectImageType(f.buffer)}`;
       fs.writeFileSync(path.join(dir, filename), sanitizedBuf);
       writtenFiles.push(path.join(dir, filename));
 
@@ -822,7 +829,18 @@ router.get('/photos/:id/file', async (req: Request, res: Response) => {
   if (r.rowCount === 0) return res.status(404).json({ error: 'Fotoğraf bulunamadı.' });
   const fpath = path.join(PHOTOS_DIR, String(r.rows[0].project_id), r.rows[0].filename);
   if (!fs.existsSync(fpath)) return res.status(404).json({ error: 'Dosya diskte bulunamadı.' });
-  res.sendFile(fpath);
+  // Content-Type dosya adından değil içerikten belirlenir; görsel olmayan (eski) kayıtlar
+  // tarayıcıda çalıştırılmasın diye indirme olarak verilir.
+  const head = Buffer.alloc(16);
+  const fd = fs.openSync(fpath, 'r');
+  try {
+    fs.readSync(fd, head, 0, 16, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const type = detectImageType(head);
+  if (!type) res.setHeader('Content-Disposition', 'attachment');
+  res.sendFile(fpath, { headers: { 'Content-Type': type ? IMAGE_MIME[type] : 'application/octet-stream' } });
 });
 
 const esc = (s: unknown) =>
