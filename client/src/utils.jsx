@@ -92,6 +92,51 @@ export function loadLeaflet() {
 
 const PROJECT_KEY = 'ptyp_project_id';
 const PROJECTS_CACHE_KEY = 'ptyp_projects_cache';
+const WORKSPACE_KEY = 'ptyp_workspace';
+
+export function isRenewableProject(p) {
+  const t = String(p?.type || '').toLowerCase();
+  return t === 'ges' || t === 'res';
+}
+
+export function getActiveWorkspace() {
+  try {
+    return localStorage.getItem(WORKSPACE_KEY) === 'ges_res' ? 'ges_res' : 'enh';
+  } catch {
+    return 'enh';
+  }
+}
+
+export function setActiveWorkspace(ws) {
+  const clean = ws === 'ges_res' ? 'ges_res' : 'enh';
+  try {
+    localStorage.setItem(WORKSPACE_KEY, clean);
+  } catch {
+    /* yok say */
+  }
+  window.dispatchEvent(new CustomEvent('ptyp:workspace', { detail: clean }));
+  return clean;
+}
+
+export function useWorkspace() {
+  const [ws, setWs] = useState(() => getActiveWorkspace());
+  useEffect(() => {
+    const onChange = (e) => {
+      setWs(e?.detail === 'ges_res' ? 'ges_res' : getActiveWorkspace());
+    };
+    window.addEventListener('ptyp:workspace', onChange);
+    return () => window.removeEventListener('ptyp:workspace', onChange);
+  }, []);
+  return [ws, setActiveWorkspace];
+}
+
+function filterProjectsByScope(list, scope, workspace) {
+  const arr = Array.isArray(list) ? list : [];
+  if (scope === 'all') return arr;
+  const target = scope === 'auto' ? workspace : scope;
+  if (target === 'ges_res') return arr.filter(isRenewableProject);
+  return arr.filter((p) => !isRenewableProject(p));
+}
 
 function loadCachedProjects() {
   try {
@@ -111,17 +156,20 @@ function saveCachedProjects(list) {
   }
 }
 
-// Tüm proje bazlı sayfalar arasında seçili projeyi korur (localStorage + ortak yükleme + çevrimdışı önbellek)
-export function useProjects(preferredId = null) {
-  const [projects, setProjects] = useState(() => loadCachedProjects());
+// Tüm proje bazlı sayfalar arasında seçili projeyi korur (çalışma alanına göre filtrelenir)
+export function useProjects(preferredId = null, scope = 'auto') {
+  const [workspace] = useWorkspace();
+  const [allProjects, setAllProjects] = useState(() => loadCachedProjects());
+  const projects = filterProjectsByScope(allProjects, scope, workspace);
+
   const [projectId, setProjectIdState] = useState(() => {
     const pref = preferredId != null ? Number(preferredId) : NaN;
     if (Number.isInteger(pref) && pref > 0) return pref;
     try {
       const saved = Number(localStorage.getItem(PROJECT_KEY));
-      if (Number.isInteger(saved) && saved > 0) return saved;
-      const cached = loadCachedProjects();
-      return cached[0]?.id ?? null;
+      const initial = filterProjectsByScope(loadCachedProjects(), scope, getActiveWorkspace());
+      if (Number.isInteger(saved) && saved > 0 && initial.some((x) => x.id === saved)) return saved;
+      return initial[0]?.id ?? null;
     } catch {
       return null;
     }
@@ -141,29 +189,41 @@ export function useProjects(preferredId = null) {
     });
   }
 
+  useEffect(() => {
+    setProjectId((prev) => {
+      const pref = preferredId != null ? Number(preferredId) : null;
+      if (pref && projects.some((x) => x.id === pref)) return pref;
+      if (prev && projects.some((x) => x.id === prev)) return prev;
+      return projects[0]?.id ?? null;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace, allProjects.length]);
+
   async function reloadProjects() {
     try {
       const p = await api.get('/api/projects');
-      setProjects(p);
+      setAllProjects(p);
       saveCachedProjects(p);
+      const scoped = filterProjectsByScope(p, scope, getActiveWorkspace());
       setProjectId((prev) => {
         const pref = preferredId != null ? Number(preferredId) : null;
-        if (pref && p.some((x) => x.id === pref)) return pref;
-        if (prev && p.some((x) => x.id === prev)) return prev;
-        return p[0]?.id ?? null;
+        if (pref && scoped.some((x) => x.id === pref)) return pref;
+        if (prev && scoped.some((x) => x.id === prev)) return prev;
+        return scoped[0]?.id ?? null;
       });
-      return p;
+      return scoped;
     } catch (err) {
       const cached = loadCachedProjects();
       if (cached.length > 0) {
-        setProjects(cached);
+        setAllProjects(cached);
+        const scoped = filterProjectsByScope(cached, scope, getActiveWorkspace());
         setProjectId((prev) => {
           const pref = preferredId != null ? Number(preferredId) : null;
-          if (pref && cached.some((x) => x.id === pref)) return pref;
-          if (prev && cached.some((x) => x.id === prev)) return prev;
-          return cached[0]?.id ?? null;
+          if (pref && scoped.some((x) => x.id === pref)) return pref;
+          if (prev && scoped.some((x) => x.id === prev)) return prev;
+          return scoped[0]?.id ?? null;
         });
-        return cached;
+        return scoped;
       }
       throw err;
     }
@@ -174,7 +234,7 @@ export function useProjects(preferredId = null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { projects, projectId, setProjectId, reloadProjects };
+  return { projects, allProjects, projectId, setProjectId, reloadProjects };
 }
 
 export function ProjectBar({ projects, projectId, onChange, formatOption, children }) {

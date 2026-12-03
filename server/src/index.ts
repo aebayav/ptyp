@@ -36,6 +36,7 @@ import subcontractorsRouter from './routes/subcontractors';
 import costsRouter from './routes/costs';
 import inspectionRouter from './routes/inspection';
 import assistantRouter from './routes/assistant';
+import gesResRouter from './routes/ges-res';
 import { startNotificationScheduler } from './notifications';
 import { startLedgerAnchorScheduler } from './ledger-anchor';
 import { startLedgerAutoseal } from './ledger-autoseal';
@@ -43,7 +44,7 @@ import { startLedgerAutoseal } from './ledger-autoseal';
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
 applySecurity(app);
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(sanitizeRequestKeys); // JSON gövdesinde prototype pollution anahtarlarını temizle
 
 // ---------- Açık uç (giriş gerektirmez) ----------
@@ -79,6 +80,7 @@ app.use('/api/subcontractors', subcontractorsRouter);
 app.use('/api/costs', costsRouter);
 app.use('/api/inspection', inspectionRouter);
 app.use('/api/assistant', assistantRouter);
+app.use('/api/ges-res', gesResRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------
@@ -153,7 +155,7 @@ initSchema()
     startNotificationScheduler();
     startLedgerAnchorScheduler();
     startLedgerAutoseal();
-    app.listen(config.port, '0.0.0.0', () => {
+    const server = app.listen(config.port, '0.0.0.0', () => {
       console.log('');
       console.log('  ⚡ PTYP — Elektrik Nakil Hattı & Trafo Merkezi Proje Yönetim Sistemi');
       console.log('  ------------------------------------------------------------');
@@ -161,6 +163,11 @@ initSchema()
       for (const ip of lanIPs()) console.log(`  Ağ    : http://${ip}:${config.port}`);
       console.log('');
     });
+    // Node.js HTTP Slowloris / bağlantı tükenmesi koruması
+    server.headersTimeout = 30_000;
+    server.keepAliveTimeout = 65_000;
+    server.requestTimeout = 300_000;
+    server.maxHeadersCount = 64;
   })
   .catch((e) => {
     console.error('Veritabanına bağlanılamadı / şema oluşturulamadı:', e.message);

@@ -2888,3 +2888,121 @@ tr.late-row td {
   font-weight: 600;
   color: var(--muted);
 }
+
+/* ---------- Çalışma Alanı (Modül) Seçici & GES/RES Modülü ---------- */
+.workspace-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 12px 10px;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.workspace-switcher.collapsed {
+  grid-template-columns: 1fr;
+  margin: 0 8px 10px;
+}
+
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.workspace-tab:hover {
+  color: var(--text);
+}
+
+.workspace-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.workspace-tab.active.ges-res {
+  color: #059669;
+}
+
+.ges-res-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+}
+
+.ges-res-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .ges-res-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ges-res-unit-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ges-res-unit-item:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.ges-res-unit-item.active {
+  border-color: #059669;
+  background: rgba(5, 150, 105, 0.08);
+}
+
+.ges-res-stage-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.ges-res-stage-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ges-res-stage-card.done {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.ges-res-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}

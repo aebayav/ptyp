@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   Calculator,
+  CheckCircle2,
   ChevronDown,
   ClipboardList,
   Compass,
@@ -37,9 +38,11 @@ import {
   Users as UsersIcon,
   Warehouse,
   X,
+  Zap,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './AuthContext';
 import { api, setToken } from './api';
+import { useSectorOptions, useWorkspace } from './utils';
 import Modal from './components/Modal';
 import NotificationBell from './components/NotificationBell';
 import Dashboard from './pages/Dashboard';
@@ -71,6 +74,11 @@ import Maliyet from './pages/Maliyet';
 import Denetim from './pages/Denetim';
 import Asistan from './pages/Asistan';
 import { useInstanceMode } from './instanceMode';
+import GesResOverview from './pages/ges-res/GesResOverview';
+import GesResField from './pages/ges-res/GesResField';
+import GesResMap from './pages/ges-res/GesResMap';
+import GesResHakedis from './pages/ges-res/GesResHakedis';
+import GesResCommissioning from './pages/ges-res/GesResCommissioning';
 
 const OWNER_GROUPS = [
   {
@@ -153,6 +161,55 @@ const INSPECTOR_GROUPS = [
     id: 'denetim',
     label: 'İşveren portalı',
     items: [{ to: '/denetim', label: 'Hakediş onayı', icon: ShieldCheck }],
+  },
+];
+
+const GES_RES_OWNER_GROUPS = [
+  {
+    id: 'ges-res-core',
+    label: 'GES / RES EPC',
+    items: [
+      { to: '/ges-res', label: 'Santraller & özet', icon: Sun, end: true },
+      { to: '/ges-res/saha', label: 'Santral saha & üniteler', icon: Zap },
+      { to: '/ges-res/harita', label: 'Santral haritası', icon: MapPin },
+      { to: '/ges-res/hakedis', label: 'Hakediş & birim fiyat', icon: Receipt },
+      { to: '/ges-res/devreye-alma', label: 'Test & devreye alma', icon: CheckCircle2 },
+    ],
+  },
+  {
+    id: 'ges-res-ops',
+    label: 'Saha & İSG',
+    items: [
+      { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/isg', label: 'İSG', icon: HardHat },
+    ],
+  },
+  {
+    id: 'ges-res-shared',
+    label: 'Tedarik & yönetim',
+    items: [
+      { to: '/malzemeler', label: 'Malzeme listesi', icon: Package },
+      { to: '/depo', label: 'Depo ve stok', icon: Warehouse },
+      { to: '/saticilar', label: 'Satıcılar', icon: Building2 },
+      { to: '/teklifler', label: 'Teklif karşılaştırma', icon: FileSpreadsheet },
+      { to: '/dokumanlar', label: 'Dokümanlar', icon: FolderOpen },
+      { to: '/asistan', label: 'Asistan', icon: Sparkles },
+      { to: '/kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
+    ],
+  },
+];
+
+const GES_RES_FIELD_GROUPS = [
+  {
+    id: 'ges-res-field',
+    label: 'GES / RES Saha',
+    items: [
+      { to: '/ges-res/saha', label: 'Santral saha & üniteler', icon: Zap },
+      { to: '/ges-res/harita', label: 'Santral haritası', icon: MapPin },
+      { to: '/ges-res/devreye-alma', label: 'Test & devreye alma', icon: CheckCircle2 },
+      { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
+    ],
   },
 ];
 
@@ -314,6 +371,30 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const isField = user.role === 'field';
   const isSub = user.role === 'subcontractor';
   const isInspector = user.role === 'inspector';
+  const [workspace, setWorkspace] = useWorkspace();
+  const { options: sectorOptions } = useSectorOptions();
+  const hasEnhSectors = sectorOptions.some((o) => o.id === 'enh' || o.id === 'edas' || o.id === 'tm');
+  const hasGesResSectors = sectorOptions.some((o) => o.id === 'ges' || o.id === 'res');
+  const canSwitchWorkspace = (isOwner || isField) && hasEnhSectors && hasGesResSectors;
+  const effectiveWorkspace = !hasEnhSectors && hasGesResSectors ? 'ges_res' : !hasGesResSectors ? 'enh' : workspace;
+  const isGesResMode = effectiveWorkspace === 'ges_res';
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/ges-res') && workspace !== 'ges_res' && hasGesResSectors) {
+      setWorkspace('ges_res');
+    } else if (!hasEnhSectors && hasGesResSectors && workspace !== 'ges_res') {
+      setWorkspace('ges_res');
+    }
+  }, [location.pathname, workspace, setWorkspace, hasEnhSectors, hasGesResSectors]);
+
+  function switchWorkspace(nextWs) {
+    setWorkspace(nextWs);
+    if (nextWs === 'ges_res') {
+      navigate(isOwner ? '/ges-res' : '/ges-res/saha');
+    } else {
+      navigate(isOwner ? '/' : '/saha');
+    }
+  }
   const [theme, toggleTheme] = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -332,12 +413,12 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const userMenuRef = useRef(null);
 
   const navGroups = useMemo(() => {
-    if (isOwner) return OWNER_GROUPS;
-    if (isField) return FIELD_GROUPS;
+    if (isOwner) return isGesResMode ? GES_RES_OWNER_GROUPS : OWNER_GROUPS;
+    if (isField) return isGesResMode ? GES_RES_FIELD_GROUPS : FIELD_GROUPS;
     if (isSub) return SUBCONTRACTOR_GROUPS;
     if (isInspector) return INSPECTOR_GROUPS;
     return SUPPLIER_GROUPS;
-  }, [isOwner, isField]);
+  }, [isOwner, isField, isSub, isInspector, isGesResMode]);
 
   const flatItems = useMemo(
     () => navGroups.flatMap((g) => g.items.map((it) => ({ ...it, group: g.label }))),
@@ -406,7 +487,11 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
 
   const displayName = user.display_name || user.username;
   const roleLabel = isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : isSub ? 'Taşeron' : isInspector ? 'İşveren / kontrol' : 'Satıcı';
-  const homePath = isOwner ? '/' : isField ? '/saha' : isSub ? '/taseron' : isInspector ? '/denetim' : '/malzemeler';
+  const homePath = isOwner
+    ? isGesResMode ? '/ges-res' : '/'
+    : isField
+      ? isGesResMode ? '/ges-res/saha' : '/saha'
+      : isSub ? '/taseron' : isInspector ? '/denetim' : '/malzemeler';
   const homeLabel = isOwner ? 'Genel bakışa dön' : isField ? 'Saha sayfasına dön' : isSub ? 'Hakedişlerime dön' : isInspector ? 'Onay ekranına dön' : 'Açık malzemelere dön';
 
   return (
@@ -461,7 +546,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
             {!collapsed && (
               <div className="sidebar-brand-text">
                 <strong>PTYP</strong>
-                <span>{instance.instance_label}</span>
+                <span>{isGesResMode ? 'GES / RES EPC' : instance.instance_label}</span>
               </div>
             )}
           </Link>
@@ -484,6 +569,33 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
+
+        {canSwitchWorkspace && (
+          <div className={`workspace-switcher ${collapsed ? 'collapsed' : ''}`} role="tablist" aria-label="Çalışma alanı seçici">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isGesResMode}
+              className={`workspace-tab ${!isGesResMode ? 'active' : ''}`}
+              onClick={() => switchWorkspace('enh')}
+              title="ENH / EDAŞ İletim ve Dağıtım"
+            >
+              <Activity size={14} />
+              {!collapsed && <span>ENH</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isGesResMode}
+              className={`workspace-tab ges-res ${isGesResMode ? 'active' : ''}`}
+              onClick={() => switchWorkspace('ges_res')}
+              title="GES / RES EPC Modülü"
+            >
+              <Sun size={14} />
+              {!collapsed && <span>GES / RES</span>}
+            </button>
+          </div>
+        )}
 
         <div className="sidebar-search-wrap">
           <button
@@ -695,6 +807,8 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
 function Shell() {
   const { user, ready } = useAuth();
   const location = useLocation();
+  const [workspace] = useWorkspace();
+  const isGesResMode = workspace === 'ges_res' || location.pathname.startsWith('/ges-res');
   const [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -822,12 +936,20 @@ function Shell() {
               <Route path="/dokumanlar" element={<Dokumanlar />} />
               <Route path="/belge-kmz" element={<DocumentKmz />} />
               <Route path="/kullanicilar" element={<Users />} />
+              <Route path="/ges-res" element={<GesResOverview />} />
+              <Route path="/ges-res/saha" element={<GesResField />} />
+              <Route path="/ges-res/harita" element={<GesResMap />} />
+              <Route path="/ges-res/hakedis" element={<GesResHakedis />} />
+              <Route path="/ges-res/devreye-alma" element={<GesResCommissioning />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </>
           ) : user && user.role === 'field' ? (
             <>
               <Route path="/saha" element={<Saha />} />
               <Route path="/saha/direk/:proje/:direk" element={<Saha />} />
+              <Route path="/ges-res/saha" element={<GesResField />} />
+              <Route path="/ges-res/harita" element={<GesResMap />} />
+              <Route path="/ges-res/devreye-alma" element={<GesResCommissioning />} />
               <Route path="/gunluk-raporlar" element={<DailyReports />} />
               <Route path="/isg" element={<Isg />} />
               <Route path="*" element={<Navigate to="/saha" replace />} />
@@ -855,13 +977,13 @@ function Shell() {
       {!isLogin && !isPublic && user && (user.role === 'field' || user.role === 'owner') && (
         <nav className="mobile-bottom-nav" aria-label="Mobil hızlı menü">
           {user.role === 'owner' && (
-            <NavLink to="/" end className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-              <LayoutDashboard size={18} strokeWidth={1.6} />
+            <NavLink to={isGesResMode ? '/ges-res' : '/'} end className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
+              {isGesResMode ? <Sun size={18} strokeWidth={1.6} /> : <LayoutDashboard size={18} strokeWidth={1.6} />}
               <span>Özet</span>
             </NavLink>
           )}
-          <NavLink to="/saha" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
-            <MapPin size={18} strokeWidth={1.6} />
+          <NavLink to={isGesResMode ? '/ges-res/saha' : '/saha'} className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
+            {isGesResMode ? <Zap size={18} strokeWidth={1.6} /> : <MapPin size={18} strokeWidth={1.6} />}
             <span>Saha</span>
           </NavLink>
           <NavLink to="/gunluk-raporlar" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
@@ -873,7 +995,7 @@ function Shell() {
             <span>İSG</span>
           </NavLink>
           {user.role === 'owner' && (
-            <NavLink to="/hakedisler" className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
+            <NavLink to={isGesResMode ? '/ges-res/hakedis' : '/hakedisler'} className={({ isActive }) => (isActive ? 'mb-item active' : 'mb-item')}>
               <Receipt size={18} strokeWidth={1.6} />
               <span>Hakediş</span>
             </NavLink>

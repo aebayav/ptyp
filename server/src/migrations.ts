@@ -1060,6 +1060,83 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 24,
+    name: 'ges_res_module',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS renewable_units (
+          id            SERIAL PRIMARY KEY,
+          project_id    INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          unit_kind     TEXT NOT NULL,
+          code          TEXT NOT NULL,
+          name          TEXT NOT NULL DEFAULT '',
+          zone          TEXT NOT NULL DEFAULT '',
+          capacity_mw   NUMERIC(10,3) NOT NULL DEFAULT 0,
+          lat           DOUBLE PRECISION,
+          lng           DOUBLE PRECISION,
+          current_stage TEXT NOT NULL DEFAULT 'pending',
+          specs_json    JSONB NOT NULL DEFAULT '{}',
+          notes         TEXT NOT NULL DEFAULT '',
+          sort_order    INTEGER NOT NULL DEFAULT 0,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE(project_id, code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_renewable_units_project
+          ON renewable_units(project_id, sort_order, id);
+
+        CREATE TABLE IF NOT EXISTS renewable_stage_locks (
+          id               SERIAL PRIMARY KEY,
+          project_id       INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          unit_id          INTEGER NOT NULL REFERENCES renewable_units(id) ON DELETE CASCADE,
+          stage            TEXT NOT NULL,
+          work_date        DATE NOT NULL DEFAULT CURRENT_DATE,
+          locked_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          locked_by_name   TEXT NOT NULL DEFAULT '',
+          locked_by_role   TEXT NOT NULL DEFAULT '',
+          locked_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+          note             TEXT NOT NULL DEFAULT '',
+          is_active        BOOLEAN NOT NULL DEFAULT true,
+          reverted_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          reverted_by_name TEXT NOT NULL DEFAULT '',
+          reverted_at      TIMESTAMPTZ,
+          revert_reason    TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_renewable_stage_locks_project
+          ON renewable_stage_locks(project_id, unit_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_renewable_stage_locks_active_uniq
+          ON renewable_stage_locks(unit_id, stage) WHERE is_active = true;
+
+        CREATE TABLE IF NOT EXISTS renewable_commissioning_checks (
+          id              SERIAL PRIMARY KEY,
+          project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          unit_id         INTEGER REFERENCES renewable_units(id) ON DELETE CASCADE,
+          check_code      TEXT NOT NULL,
+          title           TEXT NOT NULL,
+          category        TEXT NOT NULL DEFAULT 'test',
+          status          TEXT NOT NULL DEFAULT 'pending',
+          measured_value  TEXT NOT NULL DEFAULT '',
+          checked_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          checked_by_name TEXT NOT NULL DEFAULT '',
+          checked_at      TIMESTAMPTZ,
+          notes           TEXT NOT NULL DEFAULT '',
+          created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_renewable_comm_uniq
+          ON renewable_commissioning_checks(project_id, COALESCE(unit_id, 0), check_code);
+        CREATE INDEX IF NOT EXISTS idx_renewable_comm_project
+          ON renewable_commissioning_checks(project_id, unit_id);
+
+        ALTER TABLE daily_hakedis_ledger
+          ADD COLUMN IF NOT EXISTS renewable_unit_id INTEGER REFERENCES renewable_units(id) ON DELETE SET NULL;
+        ALTER TABLE daily_hakedis_ledger
+          ADD COLUMN IF NOT EXISTS renewable_lock_id INTEGER REFERENCES renewable_stage_locks(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_daily_ledger_renewable_unit
+          ON daily_hakedis_ledger(renewable_unit_id);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */
