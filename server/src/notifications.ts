@@ -14,6 +14,7 @@ import { config } from './config';
 import { lateTaskSql } from './late-filter';
 import { buildStockSummary } from './routes/stock';
 import { isMailEnabled, sendMail } from './mailer';
+import { addDays, projectWeather, todayIstanbul } from './weather';
 
 export type Severity = 'info' | 'warning' | 'critical';
 
@@ -197,6 +198,34 @@ async function sahaRequests(db: Queryable): Promise<Alert[]> {
   }));
 }
 
+// Önümüzdeki 3 günde montajı durduracak / dikkat gerektiren rüzgar (Open-Meteo tahmini)
+async function windForecast(db: Queryable): Promise<Alert[]> {
+  const { rows } = await db.query(`
+    SELECT p.id, p.name FROM projects p
+    WHERE EXISTS (SELECT 1 FROM poles WHERE project_id = p.id)`);
+  const alerts: Alert[] = [];
+  const start = todayIstanbul();
+  for (const p of rows) {
+    const days = await projectWeather(p.id, start, addDays(start, 2));
+    const risky = days.filter((d) => d.wind_risk !== 'ok');
+    if (risky.length === 0) continue;
+    const stop = risky.some((d) => d.wind_risk === 'stop');
+    const detail = risky
+      .map((d) => `${trDate(d.date)}: rüzgar ${d.wind_max_ms ?? '?'} m/s, hamle ${d.gust_max_ms ?? '?'} m/s`)
+      .join(' · ');
+    alerts.push({
+      key: `wind:p${p.id}`,
+      kind: 'wind_forecast',
+      severity: stop ? 'critical' : 'warning',
+      project_id: p.id,
+      title: `${p.name}: ${stop ? 'montaj için tehlikeli rüzgar bekleniyor' : 'kuvvetli rüzgar bekleniyor'}`,
+      body: `${detail}. Direk dikimi ve vinç operasyonlarını planlarken dikkate alın.`,
+      link: '/gunluk-raporlar',
+    });
+  }
+  return alerts;
+}
+
 export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   late_tasks: lateTasks,
   cert_expiring: certExpiring,
@@ -204,6 +233,7 @@ export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   stock_low: stockLow,
   photo_review: photoReview,
   saha_requests: sahaRequests,
+  wind_forecast: windForecast,
 };
 
 /** Tüm kuralları çalıştırır; bir kural hata verirse diğerleri yine değerlendirilir. */
