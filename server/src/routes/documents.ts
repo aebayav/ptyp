@@ -16,7 +16,12 @@ const UPLOAD_DIR = config.docsUploadDir;
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    const projectDir = path.join(UPLOAD_DIR, String((_req as AuthedRequest).body?.project_id || '0'));
+    // project_id gövdeden gelir: yalnızca pozitif tam sayı kabul edilir (yol geçişi engeli)
+    const pid = Number((_req as AuthedRequest).body?.project_id);
+    if (!Number.isInteger(pid) || pid <= 0) {
+      return cb(Object.assign(new Error('Geçerli bir proje seçin.'), { status: 400 }), '');
+    }
+    const projectDir = path.join(UPLOAD_DIR, String(pid));
     fs.mkdirSync(projectDir, { recursive: true });
     cb(null, projectDir);
   },
