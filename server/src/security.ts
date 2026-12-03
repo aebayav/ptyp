@@ -91,10 +91,14 @@ export function applySecurity(app: Express): void {
   });
 }
 
-/** Prototype Pollution savunması: __proto__, constructor, prototype anahtarlarını temizler. */
+/**
+ * Prototype Pollution savunması: JSON gövdesindeki __proto__, constructor, prototype
+ * anahtarlarını temizler (express.json()'dan hemen sonra bağlanır).
+ * Not: Express 5'te req.query her erişimde yeniden ayrıştırılan bir getter'dır ve
+ * varsayılan "simple" ayrıştırıcı iç içe nesne üretmez; bu yüzden yalnızca gövde temizlenir.
+ */
 export function sanitizeRequestKeys(req: Request, _res: Response, next: NextFunction): void {
   stripDangerousKeys(req.body);
-  stripDangerousKeys(req.query);
   next();
 }
 

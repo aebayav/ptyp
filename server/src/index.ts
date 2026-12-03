@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import { initSchema } from './db';
 import { config, validateConfig } from './config';
-import { applySecurity, publicLimiter } from './security';
+import { applySecurity, publicLimiter, sanitizeRequestKeys } from './security';
 import authRouter from './routes/auth';
 import usersRouter from './routes/users';
 import quoteUploadRouter from './routes/quote-upload';
@@ -34,6 +34,7 @@ validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
 applySecurity(app);
 app.use(express.json());
+app.use(sanitizeRequestKeys); // JSON gövdesinde prototype pollution anahtarlarını temizle
 
 // ---------- Açık uç (giriş gerektirmez) ----------
 app.use('/api/auth', authRouter);
