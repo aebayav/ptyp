@@ -130,11 +130,8 @@ export default function GesResHakedis() {
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Receipt size={20} color="#059669" />
-            <span>GES / RES Hakediş & Birim Fiyat</span>
+            <span>Hakediş & Birim Fiyat</span>
           </h1>
-          <p className="muted">
-            {priceData?.title || 'GES / RES EPC Birim Fiyat Cetveli, SHA-256 hash-zincirli günlük defter ve aylık hakediş oluşturma.'}
-          </p>
         </div>
         {isOwner && (
           <button type="button" className="btn" onClick={() => setMkOpen(true)}>

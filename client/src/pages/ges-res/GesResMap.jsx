@@ -128,11 +128,8 @@ export default function GesResMap() {
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <MapPin size={20} color="#059669" />
-            <span>Santral Yerleşim Haritası</span>
+            <span>Santral Haritası</span>
           </h1>
-          <p className="muted">
-            {tpl ? `${tpl.name} · ${located}/${units.length} ${tpl.asset_plural} haritada konumlu` : 'Santral seçin'}
-          </p>
         </div>
         {projectId && (
           <Link to={`/ges-res/saha?project=${projectId}`} className="btn">

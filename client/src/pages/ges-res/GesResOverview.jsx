@@ -78,11 +78,8 @@ export default function GesResOverview() {
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sun size={22} color="#f59e0b" />
-            <span>GES / RES EPC Modülü</span>
+            <span>GES / RES EPC</span>
           </h1>
-          <p className="muted">
-            Güneş (Blok / İnvertör / Panel) ve Rüzgar (Türbin / WTG) santral projeleri için bağımsız saha, harita, hakediş ve devreye alma yönetimi.
-          </p>
         </div>
         {isOwner && (
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>

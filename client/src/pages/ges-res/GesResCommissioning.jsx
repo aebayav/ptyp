@@ -134,11 +134,8 @@ export default function GesResCommissioning() {
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <CheckCircle2 size={20} color="#059669" />
-            <span>Test, Devreye Alma & Kabul</span>
+            <span>Test & Devreye Alma</span>
           </h1>
-          <p className="muted">
-            GES (IV-Curve, Termal, İzolasyon, SCADA, PR, Geçici Kabul) ve RES (Beton 28g, Soğuk/Sıcak Komisyoning, 72 Saat Deneme, Bakanlık Kabulü) kontrol listeleri.
-          </p>
         </div>
         {isOwner && projectId && (
           <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>

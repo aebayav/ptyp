@@ -191,11 +191,8 @@ export default function GesResField() {
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {isGes ? <Sun size={20} color="#f59e0b" /> : <Wind size={20} color="#0ea5e9" />}
-            <span>Santral Saha & Ünite Takibi</span>
+            <span>Santral Saha & Üniteler</span>
           </h1>
-          <p className="muted">
-            {tpl ? `${tpl.name} · ${tpl.asset_label} bazlı teknik metraj, aşama kilitleme ve 5'li montaj alt aşamaları` : 'Bir GES veya RES santral projesi seçin.'}
-          </p>
         </div>
         {isOwner && projectId && (
           <button type="button" className="btn btn-primary" onClick={() => setBulkOpen(true)}>
