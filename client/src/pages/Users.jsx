@@ -8,6 +8,7 @@ const EMPTY_FORM = {
   password: '',
   role: 'supplier',
   supplier_id: '',
+  subcontractor_id: '',
   email: '',
   notify_email: true,
 };
@@ -15,6 +16,7 @@ const EMPTY_FORM = {
 export default function Users() {
   const [items, setItems] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [subs, setSubs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null); // {mode:'new'|'edit', item?}
@@ -32,6 +34,7 @@ export default function Users() {
       const [u, s] = await Promise.all([api.get('/api/users'), api.get('/api/suppliers')]);
       setItems(u);
       setSuppliers(s);
+      api.get('/api/subcontractors').then(setSubs).catch(() => {});
       api.get('/api/notifications/email-status').then(setMailStatus).catch(() => {});
     } catch (e) {
       setError(e.message);
@@ -57,6 +60,7 @@ export default function Users() {
       password: '',
       role: item.role,
       supplier_id: item.supplier_id == null ? '' : String(item.supplier_id),
+      subcontractor_id: item.subcontractor_id == null ? '' : String(item.subcontractor_id),
       email: item.email || '',
       notify_email: item.notify_email !== false,
     });
@@ -72,7 +76,11 @@ export default function Users() {
     e.preventDefault();
     setSaving(true);
     setFormError(null);
-    const payload = { ...form, supplier_id: form.role === 'supplier' ? form.supplier_id : '' };
+    const payload = {
+      ...form,
+      supplier_id: form.role === 'supplier' ? form.supplier_id : '',
+      subcontractor_id: form.role === 'subcontractor' ? form.subcontractor_id : '',
+    };
     try {
       if (modal.mode === 'new') await api.post('/api/users', payload);
       else await api.put(`/api/users/${modal.item.id}`, payload);
@@ -175,7 +183,7 @@ export default function Users() {
                 <th>Ad Soyad</th>
                 <th>Rol</th>
                 <th>E-posta</th>
-                <th>Bağlı Satıcı</th>
+                <th>Bağlı Firma</th>
                 <th></th>
               </tr>
             </thead>
@@ -189,6 +197,8 @@ export default function Users() {
                       <span className="badge badge-blue">İş Sahibi</span>
                     ) : u.role === 'field' ? (
                       <span className="badge badge-green">Saha Ekibi</span>
+                    ) : u.role === 'subcontractor' ? (
+                      <span className="badge badge-gray">Taşeron</span>
                     ) : (
                       <span className="badge badge-amber">Satıcı</span>
                     )}
@@ -203,7 +213,7 @@ export default function Users() {
                       <span className="muted">—</span>
                     )}
                   </td>
-                  <td>{u.supplier_name || <span className="muted">—</span>}</td>
+                  <td>{u.supplier_name || u.subcontractor_name || <span className="muted">—</span>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'inline-flex', gap: 6 }}>
                       <button className="btn btn-sm" title="Düzenle" onClick={() => openEdit(u)}>Düzenle</button>
@@ -270,8 +280,20 @@ export default function Users() {
                   <option value="owner">İş Sahibi (tam yetki)</option>
                   <option value="supplier">Satıcı (sadece teklif)</option>
                   <option value="field">Saha Ekibi (saha modülü)</option>
+                  <option value="subcontractor">Taşeron (kendi hakedişleri)</option>
                 </select>
               </div>
+              {form.role === 'subcontractor' && (
+                <div className="field">
+                  <label>Bağlı Taşeron Firması *</label>
+                  <select value={form.subcontractor_id} onChange={set('subcontractor_id')} required>
+                    <option value="">Taşeron seçin…</option>
+                    {subs.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {form.role === 'supplier' && (
                 <div className="field">
                   <label>Bağlı Satıcı Firması *</label>

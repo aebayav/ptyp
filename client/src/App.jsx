@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  Handshake,
   Briefcase,
   Building2,
   Calculator,
@@ -61,6 +62,8 @@ import Planlama from './pages/Planlama';
 import FiyatFarki from './pages/FiyatFarki';
 import Isg from './pages/Isg';
 import Dokumanlar from './pages/Dokumanlar';
+import Taseronlar from './pages/Taseronlar';
+import TaseronPortal from './pages/TaseronPortal';
 
 const OWNER_GROUPS = [
   {
@@ -89,6 +92,7 @@ const OWNER_GROUPS = [
     items: [
       { to: '/kesif', label: 'Keşif', icon: Calculator },
       { to: '/hakedisler', label: 'Hakediş yönetimi', icon: Receipt },
+      { to: '/taseronlar', label: 'Taşeronlar', icon: Handshake },
       { to: '/fiyat-farki', label: 'Fiyat farkı', icon: Scale },
       { to: '/kamulastirma', label: 'Kamulaştırma', icon: Map },
     ],
@@ -123,6 +127,14 @@ const FIELD_GROUPS = [
       { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
       { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
     ],
+  },
+];
+
+const SUBCONTRACTOR_GROUPS = [
+  {
+    id: 'taseron',
+    label: 'Taşeron portalı',
+    items: [{ to: '/taseron', label: 'Hakedişlerim', icon: Receipt }],
   },
 ];
 
@@ -281,6 +293,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const location = useLocation();
   const isOwner = user.role === 'owner';
   const isField = user.role === 'field';
+  const isSub = user.role === 'subcontractor';
   const [theme, toggleTheme] = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -301,6 +314,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const navGroups = useMemo(() => {
     if (isOwner) return OWNER_GROUPS;
     if (isField) return FIELD_GROUPS;
+    if (isSub) return SUBCONTRACTOR_GROUPS;
     return SUPPLIER_GROUPS;
   }, [isOwner, isField]);
 
@@ -370,9 +384,9 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   }
 
   const displayName = user.display_name || user.username;
-  const roleLabel = isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : 'Satıcı';
-  const homePath = isOwner ? '/' : isField ? '/saha' : '/malzemeler';
-  const homeLabel = isOwner ? 'Genel bakışa dön' : isField ? 'Saha sayfasına dön' : 'Açık malzemelere dön';
+  const roleLabel = isOwner ? 'İş sahibi' : isField ? 'Saha ekibi' : isSub ? 'Taşeron' : 'Satıcı';
+  const homePath = isOwner ? '/' : isField ? '/saha' : isSub ? '/taseron' : '/malzemeler';
+  const homeLabel = isOwner ? 'Genel bakışa dön' : isField ? 'Saha sayfasına dön' : isSub ? 'Hakedişlerime dön' : 'Açık malzemelere dön';
 
   return (
     <>
@@ -731,7 +745,9 @@ function Shell() {
           ? '/'
           : user.role === 'field'
             ? '/saha'
-            : '/malzemeler';
+            : user.role === 'subcontractor'
+              ? '/taseron'
+              : '/malzemeler';
     return <Navigate to={target} replace />;
   }
 
@@ -777,6 +793,7 @@ function Shell() {
               <Route path="/planlama" element={<Planlama />} />
               <Route path="/depo" element={<Depo />} />
               <Route path="/hakedisler" element={<ProgressPayments />} />
+              <Route path="/taseronlar" element={<Taseronlar />} />
               <Route path="/fiyat-farki" element={<FiyatFarki />} />
               <Route path="/kesif" element={<Kesif />} />
               <Route path="/saha" element={<Saha />} />
@@ -795,6 +812,11 @@ function Shell() {
               <Route path="/gunluk-raporlar" element={<DailyReports />} />
               <Route path="/isg" element={<Isg />} />
               <Route path="*" element={<Navigate to="/saha" replace />} />
+            </>
+          ) : user && user.role === 'subcontractor' ? (
+            <>
+              <Route path="/taseron" element={<TaseronPortal />} />
+              <Route path="*" element={<Navigate to="/taseron" replace />} />
             </>
           ) : (
             <>
