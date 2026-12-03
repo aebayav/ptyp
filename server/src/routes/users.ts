@@ -12,7 +12,7 @@ router.use(requireAuth, requireRole('owner'));
 router.get('/', async (_req: Request, res: Response) => {
   const { rows } = await pool.query(`
     SELECT u.id, u.username, u.role, u.display_name, u.supplier_id, u.created_at,
-           s.name AS supplier_name
+           u.email, u.notify_email, s.name AS supplier_name
     FROM users u
     LEFT JOIN suppliers s ON s.id = u.supplier_id
     ORDER BY u.username
@@ -27,12 +27,18 @@ function normalize(body: any) {
     role: String(body.role || 'supplier'),
     display_name: String(body.display_name || '').trim(),
     supplier_id: body.supplier_id === '' || body.supplier_id == null ? null : Number(body.supplier_id),
+    email: String(body.email || '').trim().toLowerCase().slice(0, 200),
+    notify_email: body.notify_email === undefined ? true : Boolean(body.notify_email),
   };
 }
+
+// Basit ve sınırlı biçim kontrolü (ReDoS'a açık değil); asıl doğrulama SMTP'dedir
+const EMAIL_RE = /^[^\s@,;<>]{1,64}@[^\s@,;<>]{1,190}\.[a-z]{2,24}$/i;
 
 async function validate(u: any, excludeId?: number): Promise<string | null> {
   if (!u.username) return 'Kullanıcı adı zorunludur.';
   if (!['owner', 'supplier', 'field'].includes(u.role)) return 'Geçersiz rol.';
+  if (u.email && !EMAIL_RE.test(u.email)) return 'Geçerli bir e-posta adresi girin.';
   const dup = await pool.query('SELECT 1 FROM users WHERE username = $1 AND id != $2', [u.username, excludeId || -1]);
   if (dup.rowCount) return `"${u.username}" kullanıcı adı zaten alınmış.`;
   if (u.role === 'supplier') {
@@ -51,9 +57,18 @@ router.post('/', async (req: Request, res: Response) => {
   if (u.password.length < 6) return res.status(400).json({ error: 'Şifre en az 6 karakter olmalıdır.' });
 
   const { rows } = await pool.query(
-    `INSERT INTO users (username, password_hash, role, display_name, supplier_id)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id, username, role, display_name, supplier_id, created_at`,
-    [u.username, bcrypt.hashSync(u.password, 10), u.role, u.display_name, u.role === 'supplier' ? u.supplier_id : null]
+    `INSERT INTO users (username, password_hash, role, display_name, supplier_id, email, notify_email)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING id, username, role, display_name, supplier_id, email, notify_email, created_at`,
+    [
+      u.username,
+      bcrypt.hashSync(u.password, 10),
+      u.role,
+      u.display_name,
+      u.role === 'supplier' ? u.supplier_id : null,
+      u.email,
+      u.notify_email,
+    ]
   );
   res.status(201).json(rows[0]);
 });
@@ -73,17 +88,18 @@ router.put('/:id', async (req: Request, res: Response) => {
   if (u.password) {
     await pool.query(
       `UPDATE users SET username=$1, password_hash=$2, role=$3, display_name=$4, supplier_id=$5,
-              token_version = token_version + 1 WHERE id=$6`,
-      [u.username, bcrypt.hashSync(u.password, 10), u.role, u.display_name, supplierId, id]
+              email=$6, notify_email=$7, token_version = token_version + 1 WHERE id=$8`,
+      [u.username, bcrypt.hashSync(u.password, 10), u.role, u.display_name, supplierId, u.email, u.notify_email, id]
     );
   } else {
     await pool.query(
-      `UPDATE users SET username=$1, role=$2, display_name=$3, supplier_id=$4 WHERE id=$5`,
-      [u.username, u.role, u.display_name, supplierId, id]
+      `UPDATE users SET username=$1, role=$2, display_name=$3, supplier_id=$4, email=$5, notify_email=$6 WHERE id=$7`,
+      [u.username, u.role, u.display_name, supplierId, u.email, u.notify_email, id]
     );
   }
   const { rows } = await pool.query(
-    `SELECT u.id, u.username, u.role, u.display_name, u.supplier_id, u.created_at, s.name AS supplier_name
+    `SELECT u.id, u.username, u.role, u.display_name, u.supplier_id, u.created_at,
+            u.email, u.notify_email, s.name AS supplier_name
      FROM users u LEFT JOIN suppliers s ON s.id = u.supplier_id WHERE u.id = $1`,
     [id]
   );
