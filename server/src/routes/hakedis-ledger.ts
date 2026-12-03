@@ -720,7 +720,8 @@ router.get('/:projectId/daily', async (req: Request, res: Response) => {
     pool.query(
       `SELECT l.*,
               pp.period_label AS payment_period_label,
-              u_seal.display_name AS sealed_by_name
+              CASE WHEN l.day_sealed AND l.day_sealed_by IS NULL THEN 'Otomatik'
+                   ELSE COALESCE(NULLIF(u_seal.display_name, ''), u_seal.username) END AS sealed_by_name
        FROM daily_hakedis_ledger l
        LEFT JOIN progress_payments pp ON pp.id = l.payment_id
        LEFT JOIN users u_seal ON u_seal.id = l.day_sealed_by
