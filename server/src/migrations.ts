@@ -1000,6 +1000,36 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // Maliyet ve kârlılık: sözleşme bedeli, kategori bütçeleri ve gerçekleşen
+    // giderler (KDV hariç). Taşeron hakedişleri gider olarak otomatik sayılır.
+    id: 22,
+    name: 'project-costs',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS contract_amount NUMERIC(16,2);
+        CREATE TABLE IF NOT EXISTS project_budgets (
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          category   TEXT NOT NULL,
+          amount     NUMERIC(16,2) NOT NULL DEFAULT 0,
+          PRIMARY KEY (project_id, category)
+        );
+        CREATE TABLE IF NOT EXISTS project_costs (
+          id          SERIAL PRIMARY KEY,
+          project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          cost_date   DATE NOT NULL,
+          category    TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          vendor      TEXT NOT NULL DEFAULT '',
+          document_no TEXT NOT NULL DEFAULT '',
+          amount      NUMERIC(16,2) NOT NULL,
+          created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_costs_project ON project_costs(project_id, cost_date);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */
