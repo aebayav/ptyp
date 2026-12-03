@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { fmtDate, fmtMoney } from '../utils';
+import LedgerAnchorsCard from './LedgerAnchorsCard';
 
 export default function DailyLedgerPanel({ projectId, activeTab, onMonthlyGenerated }) {
   const [daily, setDaily] = useState({ days: [], summary: { total_amount: 0, unbilled_amount: 0, day_count: 0, entry_count: 0 } });
@@ -398,6 +399,8 @@ export default function DailyLedgerPanel({ projectId, activeTab, onMonthlyGenera
               </button>
             </form>
           </div>
+
+          <LedgerAnchorsCard projectId={projectId} />
 
           <div className="card">
             <strong style={{ display: 'block', marginBottom: 10 }}>Master Key Müdahale Denetim İzi</strong>
