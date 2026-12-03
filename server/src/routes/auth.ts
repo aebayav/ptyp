@@ -4,6 +4,7 @@ import { config } from '../config';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, revokeUserTokens, signToken } from '../auth';
 import { loginLimiter, sensitiveLimiter } from '../security';
+import { getEnabledSectors, instanceLabel } from '../sector-templates';
 
 const router = Router();
 
@@ -44,6 +45,8 @@ router.get('/mode', (_req: Request, res: Response) => {
   res.json({
     demo_mode: config.demoMode,
     demo_accounts: config.demoMode ? DEMO_ACCOUNTS : [],
+    enabled_sectors: getEnabledSectors(),
+    instance_label: instanceLabel(),
   });
 });
 

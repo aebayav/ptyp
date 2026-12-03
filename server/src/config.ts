@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 
 // .env dosyası server/ klasöründedir (veya PTYP_ENV_FILE ile ayrı ortam dosyası verilebilir)
@@ -10,13 +11,28 @@ export const DEV_ADMIN_PASSWORD = 'admin123';
 
 export const isProduction = process.env.NODE_ENV === 'production';
 
+/**
+ * Proje dokümanları da fotoğraflarla aynı yükleme klasörüne (uploads/docs) yazılır;
+ * böylece Docker'da tek birim (/app/server/uploads) hepsini kalıcı tutar. Eski kurulumlar
+ * dokümanları depo kökündeki uploads/docs altında tutuyordu: yeni klasör yoksa ve eski
+ * klasör varsa eskisi kullanılmaya devam eder.
+ */
+export function resolveDocsUploadDir(
+  env: NodeJS.ProcessEnv = process.env,
+  baseDir: string = __dirname,
+  exists: (p: string) => boolean = fs.existsSync
+): string {
+  if (env.PTYP_UPLOAD_DIR) return path.join(env.PTYP_UPLOAD_DIR, 'docs');
+  const current = path.join(baseDir, '..', 'uploads', 'docs');
+  const legacy = path.join(baseDir, '..', '..', 'uploads', 'docs');
+  return !exists(current) && exists(legacy) ? legacy : current;
+}
+
 export const config = {
   port: Number(process.env.PORT || 3000),
   demoMode: process.env.DEMO_MODE === 'true',
   uploadsDir: process.env.PTYP_UPLOAD_DIR || path.join(__dirname, '..', 'uploads'),
-  docsUploadDir: process.env.PTYP_UPLOAD_DIR
-    ? path.join(process.env.PTYP_UPLOAD_DIR, 'docs')
-    : path.join(__dirname, '..', '..', 'uploads', 'docs'),
+  docsUploadDir: resolveDocsUploadDir(),
   db: {
     host: process.env.PGHOST || 'localhost',
     port: Number(process.env.PGPORT || 5432),

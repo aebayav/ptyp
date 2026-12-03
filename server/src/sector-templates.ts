@@ -205,6 +205,16 @@ export function getEnabledSectors(envValue: string | undefined = process.env.ENA
   return parsed.length > 0 ? parsed : [...ALL_SECTOR_IDS];
 }
 
+/**
+ * Arayüzdeki kurulum etiketi: ENABLED_SECTORS boşsa varsayılan "ENH ve trafo",
+ * aksi halde etkin sektörlerin kısa adları (örn. "GES ve RES", "ENH, EDAŞ ve TM").
+ */
+export function instanceLabel(envValue: string | undefined = process.env.ENABLED_SECTORS): string {
+  if (!String(envValue || '').trim()) return 'ENH ve trafo';
+  const names = getEnabledSectors(envValue).map((id) => SECTOR_TEMPLATES[id].short_label);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} ve ${names[names.length - 1]}` : names[0];
+}
+
 export function getEnabledSectorTemplates(envValue: string | undefined = process.env.ENABLED_SECTORS): SectorTemplate[] {
   return getEnabledSectors(envValue).map((id) => SECTOR_TEMPLATES[id]);
 }

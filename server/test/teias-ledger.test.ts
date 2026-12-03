@@ -24,6 +24,7 @@ import {
   getEnabledSectors,
   getSectorStageLabel,
   getSectorTemplate,
+  instanceLabel,
   SECTOR_TEMPLATES,
 } from '../src/sector-templates';
 
@@ -272,6 +273,12 @@ describe('Çoklu Sektör Şablon Motoru (EDAŞ / GES / RES)', () => {
     expect(getEnabledSectors(undefined)).toEqual(['enh', 'edas', 'ges', 'res', 'tm']);
     expect(getEnabledSectors('ges, res')).toEqual(['ges', 'res']);
     expect(getEnabledSectors('enh,edas,invalid')).toEqual(['enh', 'edas']);
+
+    // Arayüz kurulum etiketi
+    expect(instanceLabel('')).toBe('ENH ve trafo');
+    expect(instanceLabel('ges,res')).toBe('GES ve RES');
+    expect(instanceLabel('res')).toBe('RES');
+    expect(instanceLabel('enh,edas,tm')).toBe('ENH, EDAŞ ve TM');
   });
 
   it('prices EDAŞ concrete pole, rock excavation, and OG stringing with TEDAS poz codes', () => {
