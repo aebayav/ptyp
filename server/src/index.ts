@@ -30,6 +30,7 @@ import isgRouter from './routes/isg';
 import documentsRouter from './routes/documents';
 import hakedisLedgerRouter from './routes/hakedis-ledger';
 import notificationsRouter from './routes/notifications';
+import weatherRouter from './routes/weather';
 import { startNotificationScheduler } from './notifications';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
@@ -65,6 +66,7 @@ app.use('/api/isg', isgRouter);
 app.use('/api/documents', documentsRouter);
 app.use('/api/ledger', hakedisLedgerRouter);
 app.use('/api/notifications', notificationsRouter);
+app.use('/api/weather', weatherRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------

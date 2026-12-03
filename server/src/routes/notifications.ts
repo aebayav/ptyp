@@ -10,7 +10,7 @@ const router = Router();
 router.use(requireAuth, requireRole('owner', 'field'));
 
 // Saha ekibi yalnızca sahayı ilgilendiren uyarıları görür
-const FIELD_KINDS = ['cert_expiring', 'photo_review', 'saha_requests'];
+const FIELD_KINDS = ['cert_expiring', 'photo_review', 'saha_requests', 'wind_forecast'];
 
 function kindFilter(req: AuthedRequest): string[] | null {
   return req.user!.role === 'field' ? FIELD_KINDS : null;

@@ -861,6 +861,27 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // Hava durumu: Open-Meteo günlük verisi önbelleği ve günlük rapora ölçülen
+    // rüzgar / yağış alanları (gecikme gerekçesi ve süre uzatımı için kayıt).
+    id: 19,
+    name: 'weather',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS weather_cache (
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          day        DATE NOT NULL,
+          data       JSONB NOT NULL,
+          fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (project_id, day)
+        );
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS wind_max_ms NUMERIC(5,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS gust_max_ms NUMERIC(5,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS precipitation_mm NUMERIC(6,1);
+        ALTER TABLE daily_reports ADD COLUMN IF NOT EXISTS weather_source TEXT NOT NULL DEFAULT 'manual';
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

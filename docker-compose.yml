@@ -51,6 +51,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       NOTIFY_DIGEST_HOUR: ${NOTIFY_DIGEST_HOUR:-7}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      WIND_CAUTION_MS: ${WIND_CAUTION_MS:-8}
+      WIND_STOP_MS: ${WIND_STOP_MS:-12}
     volumes:
       - ptyp_uploads:/app/server/uploads
 
