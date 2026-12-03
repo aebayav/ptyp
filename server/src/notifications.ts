@@ -226,6 +226,33 @@ async function windForecast(db: Queryable): Promise<Alert[]> {
   return alerts;
 }
 
+/** İşverenin / kontrol mühendisinin itiraz ettiği ve henüz değişmemiş kayıtlar. */
+async function inspectionObjections(db: Queryable): Promise<Alert[]> {
+  const { rows } = await db.query(`
+    SELECT d.project_id, p.name AS project_name, COUNT(*)::int AS c, MIN(d.created_at) AS since,
+           (array_agg(d.target_type || ':' || d.target_ref ORDER BY d.id))[1] AS first_ref
+    FROM (
+      SELECT DISTINCT ON (project_id, target_type, target_ref) *
+      FROM inspection_decisions ORDER BY project_id, target_type, target_ref, id DESC
+    ) d
+    JOIN projects p ON p.id = d.project_id
+    WHERE d.decision = 'objected'
+    GROUP BY d.project_id, p.name`);
+  return rows.map((r) => {
+    const [type, ref] = String(r.first_ref).split(':');
+    const what = type === 'ledger_day' ? `${trDate(ref)} günü` : 'aylık hakediş';
+    return {
+      key: `inspection_objection:p${r.project_id}`,
+      kind: 'inspection_objection',
+      severity: 'critical' as Severity,
+      project_id: r.project_id,
+      title: `${r.project_name}: işveren ${r.c} kayda itiraz etti`,
+      body: `İlk itiraz: ${what}. Kaydı düzeltin veya gerekçeyle yeniden onaya sunun.`,
+      link: '/denetim',
+    };
+  });
+}
+
 export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   late_tasks: lateTasks,
   cert_expiring: certExpiring,
@@ -234,6 +261,7 @@ export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   photo_review: photoReview,
   saha_requests: sahaRequests,
   wind_forecast: windForecast,
+  inspection_objection: inspectionObjections,
 };
 
 /** Tüm kuralları çalıştırır; bir kural hata verirse diğerleri yine değerlendirilir. */

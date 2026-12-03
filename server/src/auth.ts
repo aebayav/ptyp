@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { config } from './config';
 import { pool } from './db';
 
-export type Role = 'owner' | 'supplier' | 'field' | 'subcontractor';
+export type Role = 'owner' | 'supplier' | 'field' | 'subcontractor' | 'inspector';
 
 export interface AuthedUser {
   id: number;

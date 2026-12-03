@@ -1030,6 +1030,36 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // İşveren / kontrol mühendisi portalı: proje bazlı yetki ve mühürlü günlük
+    // defter ile aylık hakedişler için onay / itiraz kayıtları (silinmez; son
+    // karar geçerlidir). content_hash, karar sonrası içerik değişirse kararı
+    // "güncel değil" gösterir.
+    id: 23,
+    name: 'inspection',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS inspector_projects (
+          user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          PRIMARY KEY (user_id, project_id)
+        );
+        CREATE TABLE IF NOT EXISTS inspection_decisions (
+          id           SERIAL PRIMARY KEY,
+          project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          target_type  TEXT NOT NULL,
+          target_ref   TEXT NOT NULL,
+          decision     TEXT NOT NULL,
+          comment      TEXT NOT NULL DEFAULT '',
+          content_hash TEXT NOT NULL,
+          user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          user_name    TEXT NOT NULL DEFAULT '',
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_inspection_target ON inspection_decisions(project_id, target_type, target_ref, id DESC);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */
