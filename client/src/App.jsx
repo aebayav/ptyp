@@ -4,6 +4,7 @@ import {
   Activity,
   Handshake,
   PiggyBank,
+  Sparkles,
   ShieldCheck,
   Briefcase,
   Building2,
@@ -68,6 +69,7 @@ import Taseronlar from './pages/Taseronlar';
 import TaseronPortal from './pages/TaseronPortal';
 import Maliyet from './pages/Maliyet';
 import Denetim from './pages/Denetim';
+import Asistan from './pages/Asistan';
 
 const OWNER_GROUPS = [
   {
@@ -77,6 +79,7 @@ const OWNER_GROUPS = [
       { to: '/', label: 'Genel bakış', icon: LayoutDashboard, end: true },
       { to: '/portfoy', label: 'Portföy', icon: Briefcase },
       { to: '/projeler', label: 'Projeler', icon: FolderPlus },
+      { to: '/asistan', label: 'Asistan', icon: Sparkles },
     ],
   },
   {
@@ -813,6 +816,7 @@ function Shell() {
               <Route path="/hakedisler" element={<ProgressPayments />} />
               <Route path="/taseronlar" element={<Taseronlar />} />
               <Route path="/maliyet" element={<Maliyet />} />
+              <Route path="/asistan" element={<Asistan />} />
               <Route path="/denetim" element={<Denetim />} />
               <Route path="/fiyat-farki" element={<FiyatFarki />} />
               <Route path="/kesif" element={<Kesif />} />
