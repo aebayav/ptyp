@@ -127,7 +127,8 @@ Geliştirme modu: `npm run dev` (server :3000 + Vite dev :5173)
 ## OCR servisi (ayrı bileşen)
 
 `ocr-service/` FastAPI uygulaması `127.0.0.1:8787`'de çalışır; Node sunucu `OCR_URL`
-üzerinden çağırır. Gereksinimler:
+üzerinden çağırır. Servis `OCR_API_TOKEN` ile korunuyorsa Node tarafına da aynı
+`OCR_API_TOKEN` verilir; her istekte `x-ocr-token` başlığı olarak gönderilir. Gereksinimler:
 
 - Python 3.12 + venv (`ocr-service/.venv`)
 - `pip install -r ocr-service/requirements.txt` (Indra OCR dahil)

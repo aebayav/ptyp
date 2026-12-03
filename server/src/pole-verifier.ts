@@ -12,6 +12,7 @@ import crypto from 'crypto';
 import http from 'http';
 import https from 'https';
 import { pool } from './db';
+import { ocrAuthHeaders } from './ocr-client';
 import { POLE_STATUSES, poleNumberFromName, poleProgress } from './pole-statuses';
 
 const OCR_URL = (process.env.OCR_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -228,6 +229,7 @@ export async function analyzePhotoLocal(buffer: Buffer, filename: string, stage:
           headers: {
             'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Content-Length': body.length,
+            ...ocrAuthHeaders(),
           },
           timeout: 8000,
         },
@@ -799,6 +801,7 @@ export async function classifyPolePhotoVlm(
           headers: {
             'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Content-Length': body.length,
+            ...ocrAuthHeaders(),
           },
           timeout: 185_000,
         },
