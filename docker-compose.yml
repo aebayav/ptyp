@@ -43,6 +43,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       OCR_URL: ${OCR_URL:-}
       OCR_API_TOKEN: ${OCR_API_TOKEN:-}
+      POLE_PLATE_CHECK: ${POLE_PLATE_CHECK:-1}
       EVDS_API_KEY: ${EVDS_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

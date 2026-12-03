@@ -56,6 +56,8 @@ export const config = {
   // Montaj rüzgar eşikleri (m/s, 10 m ortalama rüzgar; hamle için 1,5 katı uygulanır)
   windCautionMs: Number(process.env.WIND_CAUTION_MS ?? 8),
   windStopMs: Number(process.env.WIND_STOP_MS ?? 12),
+  // Saha fotoğrafında direk numara levhası okunup yüklendiği direkle karşılaştırılır (0 = kapalı)
+  polePlateCheck: (process.env.POLE_PLATE_CHECK ?? '1') !== '0',
   // Hakediş defteri dış kanıtı (RFC 3161 zaman damgası). LEDGER_TSA_URL boş = kapalı.
   ledgerTsaUrl: process.env.LEDGER_TSA_URL ?? 'https://freetsa.org/tsr',
   // Günlük damgalama saati (Europe/Istanbul, 0-23; otomatik mühürden sonra olmalı); -1 = zamanlayıcı kapalı
