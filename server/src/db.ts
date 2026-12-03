@@ -32,10 +32,13 @@ async function seedAdmin(): Promise<void> {
       'Hiç kullanıcı yok ve PTYP_ADMIN_PASSWORD ayarlı değil. Üretimde varsayılan yönetici şifresiyle hesap oluşturulmaz — server/.env dosyasına PTYP_ADMIN_PASSWORD ekleyin.'
     );
   }
-  await pool.query(
-    `INSERT INTO users (username, password_hash, role, display_name) VALUES ($1, $2, 'owner', 'Yönetici')`,
+  // Aynı anda açılan iki süreç (veya test dosyası) yarışırsa ikincisi sessizce geçer
+  const ins = await pool.query(
+    `INSERT INTO users (username, password_hash, role, display_name) VALUES ($1, $2, 'owner', 'Yönetici')
+     ON CONFLICT (username) DO NOTHING`,
     [config.adminUsername, bcrypt.hashSync(config.adminPassword, 10)]
   );
+  if (ins.rowCount === 0) return;
   console.log(`[PTYP] İlk yönetici hesabı oluşturuldu: "${config.adminUsername}"`);
   if (!process.env.PTYP_ADMIN_PASSWORD) {
     console.warn('[PTYP] UYARI: PTYP_ADMIN_PASSWORD .env\'de ayarlı değil — varsayılan şifre kullanılıyor. Giriş yaptıktan sonra değiştirin!');
