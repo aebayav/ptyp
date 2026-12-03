@@ -32,6 +32,9 @@
   /* Single High-Voltage Copper-Amber Accent (>= 4.5:1 contrast) */
   --accent: #b45309;
   --accent-fill: #c8640a;
+  /* Grafik serileri (gelir / gider) — CVD doğrulamalı çift */
+  --chart-revenue: #1d4ed8;
+  --chart-cost: #c8640a;
   --accent-soft: rgba(180, 83, 9, 0.08);
   --accent-ink: #92400e;
 
@@ -113,6 +116,8 @@
 
   --accent: #f59e0b;
   --accent-fill: #f59e0b;
+  --chart-revenue: #3b82f6;
+  --chart-cost: #d97706;
   --accent-soft: rgba(245, 158, 11, 0.12);
   --accent-ink: #fbbf24;
 
@@ -1595,6 +1600,22 @@ tr.best td {
   background: var(--accent-fill);
   height: 3px;
 }
+
+.chart-swatch.revenue { background: var(--chart-revenue); height: 2px; }
+.chart-swatch.cost { background: var(--chart-cost); height: 2px; }
+.chart-tip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  color: var(--text);
+}
+.chart-tip .tip-row { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); }
 
 /* ---------- Quotes Split Layout ---------- */
 .quotes-layout {

@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import {
   Activity,
   Handshake,
+  PiggyBank,
   Briefcase,
   Building2,
   Calculator,
@@ -64,6 +65,7 @@ import Isg from './pages/Isg';
 import Dokumanlar from './pages/Dokumanlar';
 import Taseronlar from './pages/Taseronlar';
 import TaseronPortal from './pages/TaseronPortal';
+import Maliyet from './pages/Maliyet';
 
 const OWNER_GROUPS = [
   {
@@ -93,6 +95,7 @@ const OWNER_GROUPS = [
       { to: '/kesif', label: 'Keşif', icon: Calculator },
       { to: '/hakedisler', label: 'Hakediş yönetimi', icon: Receipt },
       { to: '/taseronlar', label: 'Taşeronlar', icon: Handshake },
+      { to: '/maliyet', label: 'Maliyet ve kârlılık', icon: PiggyBank },
       { to: '/fiyat-farki', label: 'Fiyat farkı', icon: Scale },
       { to: '/kamulastirma', label: 'Kamulaştırma', icon: Map },
     ],
@@ -794,6 +797,7 @@ function Shell() {
               <Route path="/depo" element={<Depo />} />
               <Route path="/hakedisler" element={<ProgressPayments />} />
               <Route path="/taseronlar" element={<Taseronlar />} />
+              <Route path="/maliyet" element={<Maliyet />} />
               <Route path="/fiyat-farki" element={<FiyatFarki />} />
               <Route path="/kesif" element={<Kesif />} />
               <Route path="/saha" element={<Saha />} />
