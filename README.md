@@ -31,10 +31,13 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | İş Takibi & Güzergah | İş grupları, görevler, ağırlıklı ilerleme, harita |
 | Kamulaştırma | Açıklık bazında parsel/malik/irtifak/bedel takibi; izinsiz parseller haritada kırmızı ve saha kilidi |
 | Plan & Gerçekleşme | Ağırlıklı ilerlemeden otomatik S-eğrisi + Gantt + gecikme uyarısı |
-| Günlük Hakediş Defteri & Aylık Hakediş | Değişiklik tespit edilebilir (*tamper-evident*) SHA-256 hash-zincirli (`prev_hash`) günlük hakediş defteri ve `/verify-chain` doğrulama API'si, 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, gün sonu otomatik mühürleme (`LEDGER_AUTOSEAL_HOUR`, varsayılan 00:00), tek tık aylık hakediş oluşturma |
+| Günlük Hakediş Defteri & Aylık Hakediş | Değişiklik tespit edilebilir (*tamper-evident*) SHA-256 hash-zincirli (`prev_hash`) günlük hakediş defteri ve `/verify-chain` doğrulama API'si, 5 alt aşamalı oransal montaj, resmi TEİAŞ ağırlık kataloğu, Master Key fail-safe kilit açma, gün sonu otomatik mühürleme (`LEDGER_AUTOSEAL_HOUR`, varsayılan 00:00), zincir başının her gece bağımsız RFC 3161 zaman damgasıyla dış kanıtı (`LEDGER_TSA_URL`, `openssl ts -verify` ile PTYP'den bağımsız doğrulanabilir), tek tık aylık hakediş oluşturma |
+| Taşeronlar | Taşeron firma kartları, proje bazlı sözleşme (aşama, direk aralığı, tarih kapsamı; sözleşme fiyatının yüzdesi veya poz bazlı fiyat, teminat kesintisi), mühürlü günlük defterden otomatik taşeron hakedişi (bir defter satırı bir kez ödenir; taslak → onay → ödendi), Excel çıktısı ve kendi hakedişlerini gören `subcontractor` rolü |
+| Maliyet ve Kârlılık | Sözleşme bedeli (yoksa keşif toplamı), kategori bütçeleri, KDV hariç gider kaydı; onaylı taşeron hakedişleri otomatik gider; gelir (günlük defter / aylık hakediş) karşısında brüt kâr, kategori bazında bütçe kullanımı, gerçekleşen eğilimden tamamlanma maliyeti ve tahmini kâr, aylık kümülatif gelir–gider grafiği |
+| İşveren / Kontrol Portalı | `inspector` rolü (yalnızca atanan projeler): mühürlü günlük defter günleri ve aylık hakedişler için onay / gerekçeli itiraz; kararlar silinmez, karar sonrası içerik değişirse "güncel değil" işaretlenir; itirazlar yöneticiye bildirim olarak düşer; yönetici tüm kararları "İşveren onayları" ekranında izler |
 | Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli) |
 | Keşif (BOQ) | DTL belgesinden otomatik keşif özeti — düzenlenebilir kalemler, Excel çıktısı |
-| Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
+| Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, direk numara levhası okuma (levha başka direği gösterirse fotoğraf incelemeye düşer; `POLE_PLATE_CHECK`), offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
 | Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı; proje konumundan otomatik hava kaydı (sıcaklık, rüzgar, hamle, yağış — Open-Meteo) ve 5 günlük montaj rüzgar tahmini (`WIND_CAUTION_MS` / `WIND_STOP_MS`) |
 | İSG | Toolbox eğitimleri, ramak kala / kaza kayıtları, personel sertifikaları + bitiş uyarıları |
 | Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
@@ -124,11 +127,13 @@ Geliştirme modu: `npm run dev` (server :3000 + Vite dev :5173)
 ## OCR servisi (ayrı bileşen)
 
 `ocr-service/` FastAPI uygulaması `127.0.0.1:8787`'de çalışır; Node sunucu `OCR_URL`
-üzerinden çağırır. Gereksinimler:
+üzerinden çağırır. Servis `OCR_API_TOKEN` ile korunuyorsa Node tarafına da aynı
+`OCR_API_TOKEN` verilir; her istekte `x-ocr-token` başlığı olarak gönderilir. Gereksinimler:
 
 - Python 3.12 + venv (`ocr-service/.venv`)
 - `pip install -r ocr-service/requirements.txt` (Indra OCR dahil)
 - Ollama + `glm-ocr` modeli (yedek/dolgu okuma için)
+- `POLE_CLASSIFY_MODEL` (varsayılan `ptyp-ai`) görsel modeli: direk tipi sınıflandırma ve `/read-pole-plate` direk numara levhası okuma
 - systemd: `deploy/ocr.service` (not: `OCR_CONCURRENCY=1` — eşzamanlı istekler modeli çökertir)
 
 ## Dağıtım (canlı sunucu & ölçeklenebilir çoklu-instance)

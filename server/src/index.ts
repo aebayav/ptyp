@@ -31,7 +31,12 @@ import documentsRouter from './routes/documents';
 import hakedisLedgerRouter from './routes/hakedis-ledger';
 import notificationsRouter from './routes/notifications';
 import weatherRouter from './routes/weather';
+import ledgerAnchorsRouter from './routes/ledger-anchors';
+import subcontractorsRouter from './routes/subcontractors';
+import costsRouter from './routes/costs';
+import inspectionRouter from './routes/inspection';
 import { startNotificationScheduler } from './notifications';
+import { startLedgerAnchorScheduler } from './ledger-anchor';
 import { startLedgerAutoseal } from './ledger-autoseal';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
@@ -65,9 +70,13 @@ app.use('/api/planning', planningRouter);
 app.use('/api/fiyat-farki', fiyatFarkiRouter);
 app.use('/api/isg', isgRouter);
 app.use('/api/documents', documentsRouter);
+app.use('/api/ledger', ledgerAnchorsRouter);
 app.use('/api/ledger', hakedisLedgerRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/weather', weatherRouter);
+app.use('/api/subcontractors', subcontractorsRouter);
+app.use('/api/costs', costsRouter);
+app.use('/api/inspection', inspectionRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------
@@ -140,6 +149,7 @@ process.on('unhandledRejection', (reason) => {
 initSchema()
   .then(() => {
     startNotificationScheduler();
+    startLedgerAnchorScheduler();
     startLedgerAutoseal();
     app.listen(config.port, '0.0.0.0', () => {
       console.log('');

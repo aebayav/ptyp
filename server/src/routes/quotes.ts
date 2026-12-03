@@ -68,7 +68,7 @@ async function validate(q: any): Promise<string | null> {
 // Yeni teklif:
 //  - owner: herhangi bir satıcı için girebilir
 //  - supplier: yalnızca KENDİ firması adına, yalnızca "open" malzemelere verir
-router.post('/', requireAuth, async (req: AuthedRequest, res: Response) => {
+router.post('/', requireAuth, requireRole('owner', 'supplier'), async (req: AuthedRequest, res: Response) => {
   const q = normalize(req.body || {});
   if (req.user!.role === 'supplier') {
     const sid = req.user!.supplier_id;
@@ -96,7 +96,7 @@ router.post('/', requireAuth, async (req: AuthedRequest, res: Response) => {
 });
 
 // Teklif güncelle: supplier yalnızca kendi (seçilmemiş) teklifini düzenleyebilir
-router.put('/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+router.put('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: AuthedRequest, res: Response) => {
   const id = Number(req.params.id);
   const existing = await pool.query('SELECT * FROM quotes WHERE id = $1', [id]);
   if (existing.rowCount === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });
@@ -133,7 +133,7 @@ router.put('/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
 });
 
 // Teklif sil: supplier yalnızca kendi (seçilmemiş) teklifini silebilir
-router.delete('/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+router.delete('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: AuthedRequest, res: Response) => {
   const id = Number(req.params.id);
   const existing = await pool.query('SELECT * FROM quotes WHERE id = $1', [id]);
   if (existing.rowCount === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });

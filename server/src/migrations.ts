@@ -882,6 +882,184 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // Hakediş defteri dış kanıtı: zincir başı özetinin RFC 3161 zaman damgası
+    // (bağımsız TSA) ile mühürlenmesi. Token, `openssl ts -verify` ile
+    // PTYP'den bağımsız doğrulanabilir.
+    id: 20,
+    name: 'ledger-anchors',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS ledger_anchors (
+          id            SERIAL PRIMARY KEY,
+          project_id    INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          anchor_date   DATE NOT NULL,
+          head_entry_id INTEGER NOT NULL,
+          head_hash     TEXT NOT NULL,
+          entry_count   INTEGER NOT NULL,
+          canonical     TEXT NOT NULL,
+          digest        TEXT NOT NULL,
+          tsa_url       TEXT,
+          tsa_token     BYTEA,
+          tsa_gen_time  TIMESTAMPTZ,
+          emailed_at    TIMESTAMPTZ,
+          error         TEXT,
+          created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_ledger_anchors_project ON ledger_anchors(project_id, id DESC);
+      `);
+    },
+  },
+  {
+    // Taşeronlar: firma kartı, proje bazlı sözleşme (kapsam: aşamalar + direk
+    // aralığı + tarih), birim fiyatlar ve günlük defterden üretilen taşeron
+    // hakedişi. Bir defter satırı en fazla bir taşeron hakedişine girer.
+    id: 21,
+    name: 'subcontractors',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS subcontractors (
+          id           SERIAL PRIMARY KEY,
+          name         TEXT NOT NULL,
+          tax_no       TEXT NOT NULL DEFAULT '',
+          contact_name TEXT NOT NULL DEFAULT '',
+          phone        TEXT NOT NULL DEFAULT '',
+          email        TEXT NOT NULL DEFAULT '',
+          notes        TEXT NOT NULL DEFAULT '',
+          active       BOOLEAN NOT NULL DEFAULT true,
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_subcontractors_name ON subcontractors(lower(name));
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS subcontractor_id INTEGER REFERENCES subcontractors(id) ON DELETE SET NULL;
+
+        CREATE TABLE IF NOT EXISTS subcontractor_contracts (
+          id               SERIAL PRIMARY KEY,
+          project_id       INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          subcontractor_id INTEGER NOT NULL REFERENCES subcontractors(id) ON DELETE RESTRICT,
+          title            TEXT NOT NULL DEFAULT '',
+          stages           TEXT[] NOT NULL DEFAULT '{}',
+          pole_from        INTEGER,
+          pole_to          INTEGER,
+          start_date       DATE,
+          end_date         DATE,
+          rate_pct         NUMERIC(6,2) NOT NULL DEFAULT 100,
+          retention_pct    NUMERIC(5,2) NOT NULL DEFAULT 0,
+          active           BOOLEAN NOT NULL DEFAULT true,
+          notes            TEXT NOT NULL DEFAULT '',
+          created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_sub_contracts_project ON subcontractor_contracts(project_id);
+
+        CREATE TABLE IF NOT EXISTS subcontractor_rates (
+          contract_id INTEGER NOT NULL REFERENCES subcontractor_contracts(id) ON DELETE CASCADE,
+          poz_code    TEXT NOT NULL,
+          unit_price  NUMERIC(14,2) NOT NULL,
+          PRIMARY KEY (contract_id, poz_code)
+        );
+
+        CREATE TABLE IF NOT EXISTS subcontractor_payments (
+          id               SERIAL PRIMARY KEY,
+          contract_id      INTEGER NOT NULL REFERENCES subcontractor_contracts(id) ON DELETE RESTRICT,
+          period_no        INTEGER NOT NULL,
+          period_label     TEXT NOT NULL,
+          from_date        DATE NOT NULL,
+          to_date          DATE NOT NULL,
+          status           TEXT NOT NULL DEFAULT 'draft',
+          gross_amount     NUMERIC(16,2) NOT NULL DEFAULT 0,
+          retention_pct    NUMERIC(5,2) NOT NULL DEFAULT 0,
+          retention_amount NUMERIC(16,2) NOT NULL DEFAULT 0,
+          other_deductions NUMERIC(16,2) NOT NULL DEFAULT 0,
+          deduction_note   TEXT NOT NULL DEFAULT '',
+          net_amount       NUMERIC(16,2) NOT NULL DEFAULT 0,
+          created_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          approved_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          approved_at      TIMESTAMPTZ,
+          paid_at          TIMESTAMPTZ,
+          created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE (contract_id, period_no)
+        );
+
+        CREATE TABLE IF NOT EXISTS subcontractor_payment_items (
+          id                  SERIAL PRIMARY KEY,
+          payment_id          INTEGER NOT NULL REFERENCES subcontractor_payments(id) ON DELETE CASCADE,
+          ledger_id           INTEGER NOT NULL UNIQUE REFERENCES daily_hakedis_ledger(id) ON DELETE RESTRICT,
+          work_date           DATE NOT NULL,
+          pole_idx            INTEGER NOT NULL,
+          pole_name           TEXT NOT NULL DEFAULT '',
+          stage               TEXT NOT NULL,
+          poz_code            TEXT NOT NULL,
+          item_name           TEXT NOT NULL,
+          unit                TEXT NOT NULL DEFAULT '',
+          qty                 NUMERIC(14,3) NOT NULL,
+          contract_unit_price NUMERIC(14,2) NOT NULL,
+          unit_price          NUMERIC(14,2) NOT NULL,
+          amount              NUMERIC(16,2) NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sub_items_payment ON subcontractor_payment_items(payment_id);
+      `);
+    },
+  },
+  {
+    // Maliyet ve kârlılık: sözleşme bedeli, kategori bütçeleri ve gerçekleşen
+    // giderler (KDV hariç). Taşeron hakedişleri gider olarak otomatik sayılır.
+    id: 22,
+    name: 'project-costs',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS contract_amount NUMERIC(16,2);
+        CREATE TABLE IF NOT EXISTS project_budgets (
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          category   TEXT NOT NULL,
+          amount     NUMERIC(16,2) NOT NULL DEFAULT 0,
+          PRIMARY KEY (project_id, category)
+        );
+        CREATE TABLE IF NOT EXISTS project_costs (
+          id          SERIAL PRIMARY KEY,
+          project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          cost_date   DATE NOT NULL,
+          category    TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          vendor      TEXT NOT NULL DEFAULT '',
+          document_no TEXT NOT NULL DEFAULT '',
+          amount      NUMERIC(16,2) NOT NULL,
+          created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_costs_project ON project_costs(project_id, cost_date);
+      `);
+    },
+  },
+  {
+    // İşveren / kontrol mühendisi portalı: proje bazlı yetki ve mühürlü günlük
+    // defter ile aylık hakedişler için onay / itiraz kayıtları (silinmez; son
+    // karar geçerlidir). content_hash, karar sonrası içerik değişirse kararı
+    // "güncel değil" gösterir.
+    id: 23,
+    name: 'inspection',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS inspector_projects (
+          user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          PRIMARY KEY (user_id, project_id)
+        );
+        CREATE TABLE IF NOT EXISTS inspection_decisions (
+          id           SERIAL PRIMARY KEY,
+          project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          target_type  TEXT NOT NULL,
+          target_ref   TEXT NOT NULL,
+          decision     TEXT NOT NULL,
+          comment      TEXT NOT NULL DEFAULT '',
+          content_hash TEXT NOT NULL,
+          user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          user_name    TEXT NOT NULL DEFAULT '',
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_inspection_target ON inspection_decisions(project_id, target_type, target_ref, id DESC);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

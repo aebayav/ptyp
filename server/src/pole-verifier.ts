@@ -12,6 +12,7 @@ import crypto from 'crypto';
 import http from 'http';
 import https from 'https';
 import { pool } from './db';
+import { ocrAuthHeaders } from './ocr-client';
 import { POLE_STATUSES, poleNumberFromName, poleProgress } from './pole-statuses';
 
 const OCR_URL = (process.env.OCR_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -228,6 +229,7 @@ export async function analyzePhotoLocal(buffer: Buffer, filename: string, stage:
           headers: {
             'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Content-Length': body.length,
+            ...ocrAuthHeaders(),
           },
           timeout: 8000,
         },
@@ -799,6 +801,7 @@ export async function classifyPolePhotoVlm(
           headers: {
             'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Content-Length': body.length,
+            ...ocrAuthHeaders(),
           },
           timeout: 185_000,
         },
@@ -929,7 +932,9 @@ export function reconcileVlmClassification(params: {
     );
   }
 
-  const newScore = Math.max(0, Math.min(100, currentScore - penalty));
+  // Önceki VLM cezası geri eklenir: "Yeniden analiz et" puanı katlayarak düşürmesin
+  const base = currentScore + (Number(sc.vlm_penalty) || 0);
+  const newScore = Math.max(0, Math.min(100, base - penalty));
   // Manuel kararları (manual_approved / manual_rejected) asla ezme
   let newStatus = currentStatus;
   if (escalate && currentStatus === 'auto_approved') {
@@ -939,6 +944,7 @@ export function reconcileVlmClassification(params: {
   sc.flags = flags;
   sc.reasons = reasons;
   sc.vlm = vlm;
+  sc.vlm_penalty = base - newScore;
 
   return { newScore, newStatus, newScorecard: sc, escalated: escalate && currentStatus === 'auto_approved' };
 }

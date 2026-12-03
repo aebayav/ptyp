@@ -5,6 +5,12 @@ import { DtlHeader, DtlRow } from './dtl-parser';
 
 const OCR_URL = (process.env.OCR_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 
+/** ocr-service OCR_API_TOKEN ile korunuyorsa her isteğe x-ocr-token başlığı eklenir. */
+export function ocrAuthHeaders(): Record<string, string> {
+  const token = (process.env.OCR_API_TOKEN || '').trim();
+  return token ? { 'x-ocr-token': token } : {};
+}
+
 export interface OcrCell {
   text: string;
   conf: number | null;
@@ -59,6 +65,7 @@ function postMultipart<T>(endpointPath: string, buffer: Buffer, filename: string
         headers: {
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
           'Content-Length': body.length,
+          ...ocrAuthHeaders(),
         },
         timeout: timeoutMs,
       },

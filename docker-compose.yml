@@ -42,6 +42,8 @@ services:
       PTYP_ADMIN_PASSWORD: ${PTYP_ADMIN_PASSWORD:?PTYP_ADMIN_PASSWORD tanımlanmalıdır}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       OCR_URL: ${OCR_URL:-}
+      OCR_API_TOKEN: ${OCR_API_TOKEN:-}
+      POLE_PLATE_CHECK: ${POLE_PLATE_CHECK:-1}
       EVDS_API_KEY: ${EVDS_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -53,6 +55,9 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       WIND_CAUTION_MS: ${WIND_CAUTION_MS:-8}
       WIND_STOP_MS: ${WIND_STOP_MS:-12}
+      LEDGER_TSA_URL: ${LEDGER_TSA_URL-https://freetsa.org/tsr}
+      LEDGER_ANCHOR_HOUR: ${LEDGER_ANCHOR_HOUR:-1}
+      LEDGER_ANCHOR_EMAIL: ${LEDGER_ANCHOR_EMAIL:-}
       LEDGER_AUTOSEAL_HOUR: ${LEDGER_AUTOSEAL_HOUR:-0}
     volumes:
       - ptyp_uploads:/app/server/uploads

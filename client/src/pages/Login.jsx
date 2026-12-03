@@ -109,7 +109,11 @@ export default function Login() {
           ? '/'
           : user.role === 'field'
             ? '/saha'
-            : '/malzemeler',
+            : user.role === 'subcontractor'
+              ? '/taseron'
+              : user.role === 'inspector'
+                ? '/denetim'
+                : '/malzemeler',
       { replace: true }
     );
   }

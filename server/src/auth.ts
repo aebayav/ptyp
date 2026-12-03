@@ -3,11 +3,14 @@ import jwt from 'jsonwebtoken';
 import { config } from './config';
 import { pool } from './db';
 
+export type Role = 'owner' | 'supplier' | 'field' | 'subcontractor' | 'inspector';
+
 export interface AuthedUser {
   id: number;
   username: string;
-  role: 'owner' | 'supplier' | 'field';
+  role: Role;
   supplier_id: number | null;
+  subcontractor_id: number | null;
 }
 
 export interface AuthedRequest extends Request {
@@ -56,7 +59,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     return;
   }
   const r = await pool.query(
-    'SELECT id, username, role, supplier_id, token_version FROM users WHERE id = $1',
+    'SELECT id, username, role, supplier_id, subcontractor_id, token_version FROM users WHERE id = $1',
     [payload.uid]
   );
   if (r.rowCount === 0) {
@@ -72,7 +75,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   next();
 }
 
-export function requireRole(...roles: ('owner' | 'supplier' | 'field')[]) {
+export function requireRole(...roles: Role[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     if (!req.user || !roles.includes(req.user.role)) {
       res.status(403).json({ error: 'Bu işlem için yetkiniz yok.' });
