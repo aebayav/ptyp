@@ -59,6 +59,43 @@ const DECISION_BADGE = {
   manual_rejected: { label: 'Reddedildi', cls: 'badge-red', color: '#b91c1c' },
 };
 
+const PLATE_BADGE = {
+  match: { label: 'Levha doğrulandı', cls: 'badge-green' },
+  mismatch: { label: 'Levha uyuşmuyor', cls: 'badge-red' },
+  uncertain: { label: 'Levha belirsiz', cls: 'badge-amber' },
+  unreadable: { label: 'Levha okunamadı', cls: 'badge-gray' },
+};
+
+// Fotoğraftaki direk numara levhası ile yüklendiği direğin karşılaştırması
+function PlateCheck({ plate }) {
+  if (!plate || plate.status === 'not_applicable') return null;
+  const b = PLATE_BADGE[plate.status] || PLATE_BADGE.unreadable;
+  const num = (n) => (n == null ? '—' : n);
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', marginTop: 8, paddingTop: 8 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
+        <strong style={{ marginRight: 4 }}>Direk numarası</strong>
+        <span className={`badge ${b.cls}`}>{b.label}</span>
+        {plate.confidence > 0 && <span className="badge badge-gray mono">%{plate.confidence}</span>}
+      </div>
+      <div>
+        Levhada okunan: <strong className="mono">{num(plate.read_number)}</strong> · Beklenen:{' '}
+        <strong className="mono">{num(plate.expected_number)}</strong>
+        {plate.matched_pole_name && (
+          <>
+            {' '}· Fotoğraf <strong>{plate.matched_pole_name}</strong> direğine ait olabilir
+          </>
+        )}
+      </div>
+      {plate.texts?.length > 0 && (
+        <div className="muted" style={{ marginTop: 2 }}>
+          Okunan yazı: {plate.texts.join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Saha() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -1431,10 +1468,13 @@ export default function Saha() {
                           {p.photos.map((ph) => {
                             const dbadge = DECISION_BADGE[ph.decision_status] || DECISION_BADGE.auto_approved;
                             const isRej = ph.decision_status === 'rejected' || ph.decision_status === 'manual_rejected';
+                            const plateMismatch = ph.scorecard?.plate?.status === 'mismatch';
                             const shortLbl = isRej
                               ? 'Red'
                               : ph.decision_status === 'needs_review'
-                                ? 'İncele'
+                                ? plateMismatch
+                                  ? 'Levha'
+                                  : 'İncele'
                                 : 'Onay';
                             return (
                               <span
@@ -2100,7 +2140,7 @@ export default function Saha() {
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                <strong>Görsel direk tipi analizi</strong>
+                <strong>Görsel direk analizi</strong>
                 {isOwner && (
                   <button
                     type="button"
@@ -2177,6 +2217,7 @@ export default function Saha() {
               })() : (
                 <div className="muted">Arka planda görsel direk tipi analizi bekleniyor.</div>
               )}
+              <PlateCheck plate={inspectPhoto.photo.scorecard?.plate} />
             </div>
 
             {inspectPhoto.photo.review_note && (

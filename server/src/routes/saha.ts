@@ -13,6 +13,7 @@ import { config } from '../config';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
 import { POLE_STATUSES, poleNumberFromName, poleProgress } from '../pole-statuses';
 import { toDateOrNull } from '../dates';
+import { applyPlateCheck, evaluatePlate, readPolePlate } from '../pole-plate';
 import {
   computeCantonReadiness,
   computePoleParcelBlockers,
@@ -475,47 +476,69 @@ async function runVlmInspectionForPhoto(photoId: number) {
   const expectedType = String(dtlRow?.tower_type || pole.tower_type || '');
   const expectedFunc = String(dtlRow?.function || pole.meta?.pole_function || '');
   const buf = fs.readFileSync(filePath);
+  let score = Number(ph.decision_score ?? 0);
+  let status = String(ph.decision_status || 'auto_approved');
+  let scorecard = ph.scorecard || {};
+  let escalated = false;
+
   const vlm = await classifyPolePhotoVlm(buf, ph.filename || 'pole.jpg', {
     tower_type: expectedType,
     pole_function: expectedFunc,
     claimed_stage: ph.stage || '',
   });
-  if (!vlm) return null;
+  if (vlm) {
+    const rec = reconcileVlmClassification({
+      vlm,
+      expectedTowerType: expectedType,
+      expectedFunctionRaw: expectedFunc,
+      poleName: pole.name,
+      claimedStage: ph.stage || '',
+      currentScore: score,
+      currentStatus: status,
+      currentScorecard: scorecard,
+    });
+    ({ newScore: score, newStatus: status, newScorecard: scorecard } = rec);
+    escalated = escalated || rec.escalated;
+  }
 
-  const rec = reconcileVlmClassification({
-    vlm,
-    expectedTowerType: expectedType,
-    expectedFunctionRaw: expectedFunc,
-    poleName: pole.name,
-    claimedStage: ph.stage || '',
-    currentScore: Number(ph.decision_score ?? 0),
-    currentStatus: String(ph.decision_status || 'auto_approved'),
-    currentScorecard: ph.scorecard || {},
-  });
+  // Direk numara levhası: fotoğraf gerçekten bu direğe mi ait?
+  let plate = null;
+  if (config.polePlateCheck) {
+    const read = await readPolePlate(buf, ph.filename || 'pole.jpg');
+    if (read) {
+      const polesRes = await pool.query('SELECT idx, name FROM poles WHERE project_id = $1', [ph.project_id]);
+      plate = evaluatePlate({ read, poleName: String(pole.name || ''), poles: polesRes.rows });
+      const rec = applyPlateCheck({ check: plate, currentScore: score, currentStatus: status, currentScorecard: scorecard });
+      ({ newScore: score, newStatus: status, newScorecard: scorecard } = rec);
+      escalated = escalated || rec.escalated;
+    }
+  }
+  if (!vlm && !plate) return null;
 
   await pool.query(
     `UPDATE pole_photos
      SET decision_score = $1, decision_status = $2, scorecard = $3::jsonb
      WHERE id = $4`,
-    [rec.newScore, rec.newStatus, JSON.stringify(rec.newScorecard), photoId]
+    [score, status, JSON.stringify(scorecard), photoId]
   );
 
-  if (rec.escalated) {
+  if (escalated) {
     await pool.query(
       `UPDATE hakedis_pool
        SET status = CASE WHEN status = 'ready' THEN 'pending_review' ELSE status END,
            decision_score = $1,
            updated_at = now()
        WHERE evidence_photo_id = $2`,
-      [rec.newScore, photoId]
+      [score, photoId]
     );
   }
   return {
     id: photoId,
-    decision_score: rec.newScore,
-    decision_status: rec.newStatus,
-    scorecard: rec.newScorecard,
+    decision_score: score,
+    decision_status: status,
+    scorecard,
     vlm,
+    plate,
   };
 }
 
@@ -524,7 +547,7 @@ router.post('/photos/:id/analyze-vlm', requireRole('owner'), async (req: Request
   const photoId = Number(req.params.id);
   if (!Number.isInteger(photoId) || photoId <= 0) return res.status(400).json({ error: 'Geçersiz fotoğraf.' });
   const out = await runVlmInspectionForPhoto(photoId);
-  if (!out) return res.status(502).json({ error: 'VLM analizi yapılamadı (OCR/Ollama servisini kontrol edin).' });
+  if (!out) return res.status(502).json({ error: 'Fotoğraf analizi yapılamadı (OCR/Ollama servisini kontrol edin).' });
   res.json(out);
 });
 

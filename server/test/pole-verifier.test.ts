@@ -155,6 +155,20 @@ describe('reconcileVlmClassification', () => {
     expect(out.newStatus).toBe('needs_review');
     expect(out.newScore).toBe(69);
     expect(out.newScorecard.flags.some((f: string) => f.startsWith('Direk fonksiyonu uyuşmuyor:'))).toBe(true);
+
+    // Yeniden analiz cezayı ikinci kez düşmez
+    const again = reconcileVlmClassification({
+      vlm: out.newScorecard.vlm,
+      expectedTowerType: 'PE1',
+      expectedFunctionRaw: 'KD',
+      poleName: 'D-1',
+      claimedStage: 'completed',
+      currentScore: out.newScore,
+      currentStatus: out.newStatus,
+      currentScorecard: out.newScorecard,
+    });
+    expect(again.newScore).toBe(69);
+    expect(again.newScorecard.flags.filter((f: string) => f.startsWith('Direk fonksiyonu uyuşmuyor:'))).toHaveLength(1);
   });
 
   it('keeps auto_approved when VLM matches expected lattice_steel + tasiyici', () => {

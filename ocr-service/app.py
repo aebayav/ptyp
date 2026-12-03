@@ -2997,4 +2997,93 @@ async def classify_pole_photo_endpoint(
     }
 
 
+POLE_PLATE_PROMPT = (
+    "Bu bir elektrik nakil hattı (ENH) direği saha fotoğrafı. Direğin üzerindeki numara levhasını, "
+    "tehlike/uyarı levhasını veya boyayla yazılmış direk numarasını bul ve üzerindeki yazıları oku.\n"
+    "YALNIZCA geçerli bir JSON nesnesi döndür (başka açıklama veya markdown yazma):\n"
+    '{"plate_found": true/false, "texts": ["levhada okunan her satır"], "pole_number": "levhadaki direk numarası veya boş", "confidence": 0-100}\n'
+    "Kurallar:\n"
+    "- pole_number yalnızca direk numarasıdır (ör. 42, T42, D-17). Gerilim (154 kV), telefon, yıl veya hat adı değildir.\n"
+    "- Okuyamıyorsan tahmin etme: plate_found false, texts [], pole_number boş ve confidence 0 yaz."
+)
 
+PLATE_TEXT_PROMPT = "Görüntüdeki tüm yazıları satır satır oku. Yalnızca okunan metni yaz."
+
+
+def parse_plate_response(raw: str | None) -> dict:
+    """VLM levha yanıtını normalize eder. JSON değilse düz metni satırlara böler."""
+    parsed = _extract_json_obj(raw or "")
+    if parsed is None:
+        lines = [ln.strip() for ln in (raw or "").splitlines() if ln.strip()]
+        return {"plate_found": bool(lines), "texts": lines[:12], "pole_number": "", "confidence": 40 if lines else 0}
+    texts_raw = parsed.get("texts") or []
+    if isinstance(texts_raw, str):
+        texts_raw = [texts_raw]
+    texts = [str(t).strip()[:120] for t in texts_raw if str(t).strip()][:12]
+    try:
+        conf = max(0, min(100, int(float(parsed.get("confidence") or 0))))
+    except (TypeError, ValueError):
+        conf = 0
+    number = str(parsed.get("pole_number") or "").strip()[:24]
+    found = bool(parsed.get("plate_found")) or bool(texts) or bool(number)
+    return {"plate_found": found, "texts": texts, "pole_number": number, "confidence": conf if found else 0}
+
+
+async def _vlm_generate(model: str, prompt: str, b64: str, num_predict: int) -> str | None:
+    try:
+        r = await _http().post(
+            f"{OLLAMA_URL}/api/generate",
+            json={
+                "model": model,
+                "prompt": prompt,
+                "images": [b64],
+                "stream": False,
+                "think": False,
+                "keep_alive": OLLAMA_KEEP_ALIVE,
+                "options": {
+                    "num_ctx": 2048,
+                    "num_batch": 512,
+                    "num_thread": OLLAMA_NUM_THREADS,
+                    "num_predict": num_predict,
+                    "temperature": 0,
+                    "top_k": 1,
+                    "seed": 42,
+                },
+            },
+            timeout=180,
+        )
+    except Exception as e:
+        log.warning("levha VLM bağlantı hatası: %s", e)
+        return None
+    if r.status_code != 200:
+        log.warning("levha VLM HTTP %s", r.status_code)
+        return None
+    return (r.json().get("response") or "").strip() or None
+
+
+@app.post("/read-pole-plate")
+async def read_pole_plate_endpoint(file: UploadFile = File(...)):
+    """Saha fotoğrafındaki direk numara levhasını okur (önce ptyp-ai VLM, olmazsa OCR modeli)."""
+    buf = await file.read()
+    if not buf:
+        return JSONResponse(status_code=400, content={"error": "Boş görsel"})
+    if len(buf) > MAX_UPLOAD_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Görsel çok büyük"})
+    bgr = cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_COLOR)
+    if bgr is None:
+        return JSONResponse(status_code=400, content={"error": "Görsel çözümlenemedi"})
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    # Levha küçük olur: sınıflandırmadan daha yüksek çözünürlük gönder
+    b64 = await asyncio.to_thread(encode_b64, rgb, 1280, ".jpg")
+
+    model = POLE_CLASSIFY_MODEL
+    async with _ocr_lock:
+        raw = await _vlm_generate(POLE_CLASSIFY_MODEL, POLE_PLATE_PROMPT, b64, 200)
+        if raw is None:
+            model = VISION_MODEL
+            raw = await glm_read([b64], PLATE_TEXT_PROMPT, 160, timeout=180)
+    if raw is None:
+        return JSONResponse(status_code=502, content={"error": "Levha okunamadı (VLM/OCR modeline ulaşılamadı)."})
+    out = parse_plate_response(raw)
+    out["model"] = model
+    return out
