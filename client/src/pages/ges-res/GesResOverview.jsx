@@ -91,26 +91,29 @@ export default function GesResOverview() {
 
       {err && <div className="form-error" style={{ marginBottom: 14 }}>{err}</div>}
 
-      <div className="kpi-grid" style={{ marginBottom: 18 }}>
-        <div className="kpi-card">
-          <div className="kpi-label">Santral Projeleri</div>
-          <div className="kpi-value">{s.project_count}</div>
-          <div className="kpi-sub">{s.ges_count} GES · {s.res_count} RES</div>
+      <div className="grid-cards" style={{ marginBottom: 18 }}>
+        <div className="stat-card">
+          <div className="stat-label">Santral projeleri</div>
+          <div className="stat-value">{s.project_count}</div>
+          <div className="stat-meta">{s.ges_count} GES · {s.res_count} RES</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Tanımlı Kurulu Güç</div>
-          <div className="kpi-value">{fmtNum(s.total_mw, 2)} MW</div>
-          <div className="kpi-sub">{s.total_units} ünite ({s.completed_units} tamamlandı)</div>
+        <div className="stat-card">
+          <div className="stat-label">Tanımlı kurulu güç</div>
+          <div className="stat-value">{fmtNum(s.total_mw, 2)} MW</div>
+          <div className="stat-meta">{s.total_units} ünite ({s.completed_units} tamamlandı)</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Genel İlerleme</div>
-          <div className="kpi-value">%{s.progress_pct}</div>
-          <div className="kpi-sub">Kabul testleri: %{s.commissioning_pct} ({s.checks_passed}/{s.checks_total})</div>
+        <div className="stat-card accent">
+          <div className="stat-label">Genel ilerleme</div>
+          <div className="stat-value">%{s.progress_pct}</div>
+          <div className="stat-meter" aria-hidden="true">
+            <div className="stat-meter-fill" style={{ width: `${s.progress_pct}%` }} />
+          </div>
+          <div className="stat-meta">Kabul testleri: %{s.commissioning_pct} ({s.checks_passed}/{s.checks_total})</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Toplam Günlük Hakediş</div>
-          <div className="kpi-value">{fmtMoney(s.total_ledger)}</div>
-          <div className="kpi-sub">SHA-256 hash-zincirli defter</div>
+        <div className="stat-card">
+          <div className="stat-label">Toplam hakediş</div>
+          <div className="stat-value">{fmtMoney(s.total_ledger)}</div>
+          <div className="stat-meta">Günlük defter toplamı</div>
         </div>
       </div>
 

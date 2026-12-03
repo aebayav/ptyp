@@ -164,24 +164,24 @@ export default function GesResHakedis() {
         <div className="card">Yükleniyor…</div>
       ) : (
         <>
-          <div className="kpi-grid" style={{ marginBottom: 14 }}>
-            <div className="kpi-card">
-              <div className="kpi-label">Toplam Defter Tutarı</div>
-              <div className="kpi-value">{fmtMoney(summary.grand_total)}</div>
-              <div className="kpi-sub">{summary.entry_count} kayıt</div>
+          <div className="grid-cards" style={{ marginBottom: 14 }}>
+            <div className="stat-card">
+              <div className="stat-label">Toplam defter tutarı</div>
+              <div className="stat-value">{fmtMoney(summary.grand_total)}</div>
+              <div className="stat-meta">{summary.entry_count} kayıt</div>
             </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Hakedişe Bağlanmamış</div>
-              <div className="kpi-value">{fmtMoney(summary.unbilled_total)}</div>
-              <div className="kpi-sub">Aylık hakedişe hazır tutar</div>
+            <div className="stat-card accent">
+              <div className="stat-label">Hakedişe bağlanmamış</div>
+              <div className="stat-value">{fmtMoney(summary.unbilled_total)}</div>
+              <div className="stat-meta">Aylık hakedişe hazır tutar</div>
             </div>
-            <div className="kpi-card">
-              <div className="kpi-label">SHA-256 Zincir Bütünlüğü</div>
-              <div className="kpi-value" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="stat-card">
+              <div className="stat-label">Defter doğrulaması</div>
+              <div className="stat-value" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ShieldCheck size={20} color={chain?.valid ? '#059669' : '#dc2626'} />
                 <span>{chain?.valid ? 'Doğrulandı' : 'Bozuk!'}</span>
               </div>
-              <div className="kpi-sub">
+              <div className="stat-meta">
                 {chain?.valid ? `${chain.checked_count} satır · ${chain.head_hash.slice(0, 12)}…` : chain?.reason}
               </div>
             </div>
