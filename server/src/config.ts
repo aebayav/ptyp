@@ -53,6 +53,9 @@ export const config = {
   notifyIntervalMin: Number(process.env.NOTIFY_INTERVAL_MIN ?? 15),
   // E-postadaki bağlantılar için uygulamanın genel adresi (örn. https://ptyp.firma.com)
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, ''),
+  // Montaj rüzgar eşikleri (m/s, 10 m ortalama rüzgar; hamle için 1,5 katı uygulanır)
+  windCautionMs: Number(process.env.WIND_CAUTION_MS ?? 8),
+  windStopMs: Number(process.env.WIND_STOP_MS ?? 12),
 };
 
 /**
