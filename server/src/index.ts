@@ -35,6 +35,7 @@ import ledgerAnchorsRouter from './routes/ledger-anchors';
 import subcontractorsRouter from './routes/subcontractors';
 import costsRouter from './routes/costs';
 import inspectionRouter from './routes/inspection';
+import assistantRouter from './routes/assistant';
 import { startNotificationScheduler } from './notifications';
 import { startLedgerAnchorScheduler } from './ledger-anchor';
 import { startLedgerAutoseal } from './ledger-autoseal';
@@ -77,6 +78,7 @@ app.use('/api/weather', weatherRouter);
 app.use('/api/subcontractors', subcontractorsRouter);
 app.use('/api/costs', costsRouter);
 app.use('/api/inspection', inspectionRouter);
+app.use('/api/assistant', assistantRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------
