@@ -38,6 +38,10 @@ export const config = {
   evdsApiKey: process.env.EVDS_API_KEY || '',
   evdsSeriesTuie: process.env.EVDS_SERIES_TUFE || 'TP.FG.J0', // TÜFE (2003=100)
   evdsSeriesUfe: process.env.EVDS_SERIES_UFE || 'TP.TUFE1YI.T1', // Yİ-ÜFE (2003=100)
+  // Hakediş defteri: geçmiş günlerin otomatik mühürlenme saati (Europe/Istanbul, 0-23; -1 = kapalı)
+  ledgerAutosealHour: Number(process.env.LEDGER_AUTOSEAL_HOUR ?? 0),
+  // Master Key ile mühürden çıkarılan gün kaç saat düzeltmeye açık kalır
+  ledgerUnsealGraceHours: Number(process.env.LEDGER_UNSEAL_GRACE_HOURS ?? 24),
 };
 
 /**

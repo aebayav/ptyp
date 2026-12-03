@@ -29,6 +29,7 @@ import fiyatFarkiRouter from './routes/fiyat-farki';
 import isgRouter from './routes/isg';
 import documentsRouter from './routes/documents';
 import hakedisLedgerRouter from './routes/hakedis-ledger';
+import { startLedgerAutoseal } from './ledger-autoseal';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
@@ -133,6 +134,7 @@ process.on('unhandledRejection', (reason) => {
 
 initSchema()
   .then(() => {
+    startLedgerAutoseal();
     app.listen(config.port, '0.0.0.0', () => {
       console.log('');
       console.log('  ⚡ PTYP — Elektrik Nakil Hattı & Trafo Merkezi Proje Yönetim Sistemi');
