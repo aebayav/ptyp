@@ -35,6 +35,7 @@ function publicUser(u: any) {
     role: u.role,
     display_name: u.display_name,
     supplier_id: u.supplier_id,
+    subcontractor_id: u.subcontractor_id ?? null,
   };
 }
 
