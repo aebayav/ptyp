@@ -56,6 +56,10 @@ export const config = {
   // Montaj rüzgar eşikleri (m/s, 10 m ortalama rüzgar; hamle için 1,5 katı uygulanır)
   windCautionMs: Number(process.env.WIND_CAUTION_MS ?? 8),
   windStopMs: Number(process.env.WIND_STOP_MS ?? 12),
+  // Yerel yapay zekâ asistanı (Ollama). ASSISTANT_MODEL boş = soru-cevap kapalı (özetler yine çalışır)
+  ollamaUrl: (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, ''),
+  assistantModel: (process.env.ASSISTANT_MODEL ?? 'ptyp-ai').trim(),
+  assistantTimeoutMs: Number(process.env.ASSISTANT_TIMEOUT_SEC ?? 120) * 1000,
   // Saha fotoğrafında direk numara levhası okunup yüklendiği direkle karşılaştırılır (0 = kapalı)
   polePlateCheck: (process.env.POLE_PLATE_CHECK ?? '1') !== '0',
   // Hakediş defteri dış kanıtı (RFC 3161 zaman damgası). LEDGER_TSA_URL boş = kapalı.
