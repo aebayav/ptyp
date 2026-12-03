@@ -38,6 +38,21 @@ export const config = {
   evdsApiKey: process.env.EVDS_API_KEY || '',
   evdsSeriesTuie: process.env.EVDS_SERIES_TUFE || 'TP.FG.J0', // TÜFE (2003=100)
   evdsSeriesUfe: process.env.EVDS_SERIES_UFE || 'TP.TUFE1YI.T1', // Yİ-ÜFE (2003=100)
+  // E-posta bildirimleri (SMTP_HOST boşsa e-posta kapalıdır; uygulama içi bildirimler yine çalışır)
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_SECURE === 'true', // 465 için true; 587 STARTTLS için false
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
+  },
+  // Günlük e-posta özetinin gönderileceği saat (Europe/Istanbul, 0-23)
+  notifyDigestHour: Number(process.env.NOTIFY_DIGEST_HOUR ?? 7),
+  // Bildirim kurallarının yeniden değerlendirilme aralığı (dakika); 0 = zamanlayıcı kapalı
+  notifyIntervalMin: Number(process.env.NOTIFY_INTERVAL_MIN ?? 15),
+  // E-postadaki bağlantılar için uygulamanın genel adresi (örn. https://ptyp.firma.com)
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, ''),
 };
 
 /**
