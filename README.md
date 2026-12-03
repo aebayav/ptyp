@@ -35,7 +35,7 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | Fiyat Farkı | TÜİK endeks kayıtları + Pn formülü (Pn = İn/İo, Fark = Tutar × (Pn − 1)); **Otomatik Getir** ile TCMB EVDS'den resmi endeks değeri çekilir (`EVDS_API_KEY` gerekli) |
 | Keşif (BOQ) | DTL belgesinden otomatik keşif özeti — düzenlenebilir kalemler, Excel çıktısı |
 | Saha (Mobil & Offline) | GPS doğrulamalı fotoğraf yükleme, offline IndexedDB kuyruğu + Service Worker senkronizasyonu, QR kartları, malzeme talebi (`field` rolü) |
-| Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı |
+| Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı; proje konumundan otomatik hava kaydı (sıcaklık, rüzgar, hamle, yağış — Open-Meteo) ve 5 günlük montaj rüzgar tahmini (`WIND_CAUTION_MS` / `WIND_STOP_MS`) |
 | İSG | Toolbox eğitimleri, ramak kala / kaza kayıtları, personel sertifikaları + bitiş uyarıları |
 | Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
 | Bildirimler | Gecikmiş görev, dolan İSG sertifikası, mühürlenmemiş hakediş günü, kritik stok, onay bekleyen saha fotoğrafı ve bekleyen saha talebi uyarıları; uygulama içi zil + her sabah yöneticilere e-posta özeti (`SMTP_*`) |
