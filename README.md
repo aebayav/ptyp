@@ -38,10 +38,26 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı |
 | İSG | Toolbox eğitimleri, ramak kala / kaza kayıtları, personel sertifikaları + bitiş uyarıları |
 | Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
+| Bildirimler | Gecikmiş görev, dolan İSG sertifikası, mühürlenmemiş hakediş günü, kritik stok, onay bekleyen saha fotoğrafı ve bekleyen saha talebi uyarıları; uygulama içi zil + her sabah yöneticilere e-posta özeti (`SMTP_*`) |
 | Dokümanlar | Pafta, DTL revizyonları ve onay yazıları — projeye bağlı, revizyonlu, dosyalı |
 | Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; izole `DEMO_MODE=true` tek tık 3 rol girişi |
 
 Tedarikçiler kendi portalında yalnızca açık malzemeleri ve kendi tekliflerini görür.
+
+## E-posta bildirimleri
+
+Kural motoru (`server/src/notifications.ts`) 15 dakikada bir veritabanını tarar ve uyarıları uygulama içi bildirim merkezine yazar. Her sabah `NOTIFY_DIGEST_HOUR` (varsayılan 07:00, Europe/Istanbul) saatinde açık uyarıların özeti, e-posta adresi tanımlı ve bildirimi açık **iş sahibi** hesaplarına gönderilir (Kullanıcılar sayfası). Birden fazla instance çalışsa da özet günde bir kez gider.
+
+```bash
+SMTP_HOST=smtp.firma.com
+SMTP_PORT=587          # 465 için SMTP_SECURE=true
+SMTP_USER=ptyp@firma.com
+SMTP_PASS=...
+SMTP_FROM="PTYP <ptyp@firma.com>"
+PUBLIC_BASE_URL=https://ptyp.firma.com   # e-postadaki bağlantılar için
+```
+
+`SMTP_HOST` boşsa e-posta kapalıdır; uygulama içi bildirimler yine çalışır. Kullanıcılar sayfasındaki **Bana deneme e-postası gönder** düğmesiyle ayar doğrulanabilir.
 
 ## Belge → KMZ ve Keşif boru hattı
 
