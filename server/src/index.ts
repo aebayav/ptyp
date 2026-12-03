@@ -32,6 +32,7 @@ import hakedisLedgerRouter from './routes/hakedis-ledger';
 import notificationsRouter from './routes/notifications';
 import weatherRouter from './routes/weather';
 import { startNotificationScheduler } from './notifications';
+import { startLedgerAutoseal } from './ledger-autoseal';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
@@ -139,6 +140,7 @@ process.on('unhandledRejection', (reason) => {
 initSchema()
   .then(() => {
     startNotificationScheduler();
+    startLedgerAutoseal();
     app.listen(config.port, '0.0.0.0', () => {
       console.log('');
       console.log('  ⚡ PTYP — Elektrik Nakil Hattı & Trafo Merkezi Proje Yönetim Sistemi');

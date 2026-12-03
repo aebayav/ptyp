@@ -53,6 +53,7 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       WIND_CAUTION_MS: ${WIND_CAUTION_MS:-8}
       WIND_STOP_MS: ${WIND_STOP_MS:-12}
+      LEDGER_AUTOSEAL_HOUR: ${LEDGER_AUTOSEAL_HOUR:-0}
     volumes:
       - ptyp_uploads:/app/server/uploads
 
