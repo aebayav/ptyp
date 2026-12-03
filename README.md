@@ -168,6 +168,16 @@ platypus mount ptyp --as gesres
 platypus backup
 ```
 
+Modül imajı `ghcr.io/aebayav/ptyp:<etiket>` adresinden çeker. İmajı `Docker image`
+iş akışı yayınlar: `v0.1.0` gibi bir git etiketi `0.1.0` ve `0.1` etiketlerini, `main`
+dalı `main` ve `sha-<kısa>` etiketlerini üretir. Paket ilk yayında GitHub'da özel
+(private) açılır; sunucunun çekebilmesi için paketi herkese açık yapın veya sunucuda
+`docker login ghcr.io` ile `read:packages` yetkili bir token kullanın.
+
+Arayüzdeki kurulum etiketi (`GES ve RES`, `ENH, EDAŞ ve TM` …) `ENABLED_SECTORS`
+değerinden gelir. Saha fotoğrafları ve proje dokümanları aynı kalıcı klasöre
+(`/app/server/uploads`) yazılır.
+
 ## Mobil (Android / Capacitor)
 
 Saha uygulaması Capacitor ile APK olarak paketlenir (`client/`):
