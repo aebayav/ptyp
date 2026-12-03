@@ -43,6 +43,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       OCR_URL: ${OCR_URL:-}
       EVDS_API_KEY: ${EVDS_API_KEY:-}
+      LEDGER_AUTOSEAL_HOUR: ${LEDGER_AUTOSEAL_HOUR:-0}
     volumes:
       - ptyp_uploads:/app/server/uploads
 
