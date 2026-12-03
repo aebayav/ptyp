@@ -34,6 +34,7 @@ import weatherRouter from './routes/weather';
 import ledgerAnchorsRouter from './routes/ledger-anchors';
 import { startNotificationScheduler } from './notifications';
 import { startLedgerAnchorScheduler } from './ledger-anchor';
+import { startLedgerAutoseal } from './ledger-autoseal';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
@@ -143,6 +144,7 @@ initSchema()
   .then(() => {
     startNotificationScheduler();
     startLedgerAnchorScheduler();
+    startLedgerAutoseal();
     app.listen(config.port, '0.0.0.0', () => {
       console.log('');
       console.log('  ⚡ PTYP — Elektrik Nakil Hattı & Trafo Merkezi Proje Yönetim Sistemi');

@@ -65,6 +65,10 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+  // Hakediş defteri: geçmiş günlerin otomatik mühürlenme saati (Europe/Istanbul, 0-23; -1 = kapalı)
+  ledgerAutosealHour: Number(process.env.LEDGER_AUTOSEAL_HOUR ?? 0),
+  // Master Key ile mühürden çıkarılan gün kaç saat düzeltmeye açık kalır
+  ledgerUnsealGraceHours: Number(process.env.LEDGER_UNSEAL_GRACE_HOURS ?? 24),
 };
 
 /**

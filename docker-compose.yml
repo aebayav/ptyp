@@ -56,6 +56,7 @@ services:
       LEDGER_TSA_URL: ${LEDGER_TSA_URL-https://freetsa.org/tsr}
       LEDGER_ANCHOR_HOUR: ${LEDGER_ANCHOR_HOUR:-1}
       LEDGER_ANCHOR_EMAIL: ${LEDGER_ANCHOR_EMAIL:-}
+      LEDGER_AUTOSEAL_HOUR: ${LEDGER_AUTOSEAL_HOUR:-0}
     volumes:
       - ptyp_uploads:/app/server/uploads
 
