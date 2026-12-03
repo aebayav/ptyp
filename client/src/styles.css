@@ -2675,3 +2675,150 @@ tr.late-row td {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Bildirim merkezi ---------- */
+.notif-bell-btn {
+  position: relative;
+}
+
+.notif-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sidebar-cmd-btn.notif-bell-btn .notif-count {
+  position: static;
+  margin-left: auto;
+}
+
+.sidebar.collapsed .sidebar-cmd-btn.notif-bell-btn .notif-count {
+  position: absolute;
+  top: -4px;
+  right: 6px;
+}
+
+.notif-panel {
+  position: fixed;
+  top: 12px;
+  left: 268px;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(70vh, 640px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  z-index: 1200;
+}
+
+.notif-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.notif-panel-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.notif-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif-item:hover {
+  background: var(--hover-bg);
+}
+
+.notif-item.unread .notif-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  vertical-align: middle;
+}
+
+.notif-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notif-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.notif-body {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notif-empty {
+  padding: 18px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.spin {
+  animation: notif-spin 0.9s linear infinite;
+}
+
+@keyframes notif-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1040px) {
+  .notif-panel {
+    top: 60px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+
+.sidebar-notif-wrap {
+  margin-top: 6px;
+}
+
+.sidebar.collapsed ~ * .notif-panel,
+.sidebar.collapsed .notif-panel {
+  left: 80px;
+}
