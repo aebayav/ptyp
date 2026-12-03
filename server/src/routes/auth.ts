@@ -1,10 +1,9 @@
 import { Router, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { config } from '../config';
 import { pool } from '../db';
-import { AuthedRequest, requireAuth } from '../auth';
-import { loginLimiter } from '../security';
+import { AuthedRequest, requireAuth, revokeUserTokens, signToken } from '../auth';
+import { loginLimiter, sensitiveLimiter } from '../security';
 
 const router = Router();
 
@@ -61,10 +60,7 @@ router.post('/demo-login', loginLimiter, async (req: Request, res: Response) => 
   if (r.rowCount === 0) {
     return res.status(404).json({ error: 'Demo hesabı henüz oluşturulmamış.' });
   }
-  const token = jwt.sign({ uid: r.rows[0].id }, config.jwtSecret, {
-    expiresIn: config.jwtExpires as jwt.SignOptions['expiresIn'],
-  });
-  res.json({ token, user: publicUser(r.rows[0]) });
+  res.json({ token: signToken(r.rows[0]), user: publicUser(r.rows[0]) });
 });
 
 // Giriş
@@ -78,10 +74,7 @@ router.post('/login', loginLimiter, async (req: Request, res: Response) => {
   if (r.rowCount === 0 || !(await bcrypt.compare(password, r.rows[0].password_hash))) {
     return res.status(401).json({ error: 'Kullanıcı adı veya şifre hatalı.' });
   }
-  const token = jwt.sign({ uid: r.rows[0].id }, config.jwtSecret, {
-    expiresIn: config.jwtExpires as jwt.SignOptions['expiresIn'],
-  });
-  res.json({ token, user: publicUser(r.rows[0]) });
+  res.json({ token: signToken(r.rows[0]), user: publicUser(r.rows[0]) });
 });
 
 // Oturumdaki kullanıcı bilgisi
@@ -91,7 +84,7 @@ router.get('/me', requireAuth, async (req: AuthedRequest, res: Response) => {
 });
 
 // Şifre değiştir
-router.post('/change-password', requireAuth, async (req: AuthedRequest, res: Response) => {
+router.post('/change-password', requireAuth, sensitiveLimiter, async (req: AuthedRequest, res: Response) => {
   if (config.demoMode) {
     return res.status(403).json({ error: 'Demo ortamında şifre değiştirilemez.' });
   }
@@ -104,10 +97,18 @@ router.post('/change-password', requireAuth, async (req: AuthedRequest, res: Res
   if (!bcrypt.compareSync(oldPassword, r.rows[0].password_hash)) {
     return res.status(400).json({ error: 'Mevcut şifre hatalı.' });
   }
-  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
-    bcrypt.hashSync(newPassword, 10),
-    req.user!.id,
-  ]);
+  // Şifre değişince diğer cihazlardaki oturumlar kapanır; bu cihaz yeni token alır
+  const upd = await pool.query(
+    `UPDATE users SET password_hash = $1, token_version = token_version + 1
+     WHERE id = $2 RETURNING id, token_version`,
+    [bcrypt.hashSync(newPassword, 10), req.user!.id]
+  );
+  res.json({ ok: true, token: signToken(upd.rows[0]) });
+});
+
+// Tüm cihazlardaki oturumları kapat (kayıp/çalınan telefon vb.)
+router.post('/logout-all', requireAuth, async (req: AuthedRequest, res: Response) => {
+  await revokeUserTokens(req.user!.id);
   res.json({ ok: true });
 });
 

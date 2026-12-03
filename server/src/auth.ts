@@ -14,6 +14,31 @@ export interface AuthedRequest extends Request {
   user?: AuthedUser;
 }
 
+interface TokenPayload {
+  uid: number;
+  /** users.token_version; eski (tv'siz) token'lar 1 kabul edilir */
+  tv?: number;
+}
+
+/**
+ * Oturum token'ı üretir. token_version gömülür: şifre değişimi, yönetici sıfırlaması
+ * veya "tüm oturumları kapat" bu sayıyı artırır ve önceki token'ları geçersiz kılar.
+ */
+export function signToken(user: { id: number; token_version?: number | null }): string {
+  return jwt.sign({ uid: user.id, tv: user.token_version ?? 1 } satisfies TokenPayload, config.jwtSecret, {
+    expiresIn: config.jwtExpires as jwt.SignOptions['expiresIn'],
+  });
+}
+
+/** Kullanıcının tüm mevcut token'larını geçersiz kılar; yeni sürümü döner. */
+export async function revokeUserTokens(userId: number): Promise<number | null> {
+  const r = await pool.query(
+    'UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version',
+    [userId]
+  );
+  return r.rowCount ? Number(r.rows[0].token_version) : null;
+}
+
 // Kimlik doğrulama: Bearer token doğrulanır, kullanıcı DB'den tazelenir
 // (silinmiş/rolü değişmiş kullanıcılar anında etkilenir)
 export async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -23,19 +48,27 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     res.status(401).json({ error: 'Oturum bulunamadı. Lütfen giriş yapın.' });
     return;
   }
-  let payload: { uid: number };
+  let payload: TokenPayload;
   try {
-    payload = jwt.verify(token, config.jwtSecret) as { uid: number };
+    payload = jwt.verify(token, config.jwtSecret) as TokenPayload;
   } catch {
     res.status(401).json({ error: 'Oturum süresi doldu veya geçersiz. Lütfen tekrar giriş yapın.' });
     return;
   }
-  const r = await pool.query('SELECT id, username, role, supplier_id FROM users WHERE id = $1', [payload.uid]);
+  const r = await pool.query(
+    'SELECT id, username, role, supplier_id, token_version FROM users WHERE id = $1',
+    [payload.uid]
+  );
   if (r.rowCount === 0) {
     res.status(401).json({ error: 'Kullanıcı hesabı bulunamadı.' });
     return;
   }
-  req.user = r.rows[0];
+  const { token_version, ...user } = r.rows[0];
+  if ((payload.tv ?? 1) !== Number(token_version)) {
+    res.status(401).json({ error: 'Oturumunuz sonlandırıldı (şifre değişmiş olabilir). Lütfen tekrar giriş yapın.' });
+    return;
+  }
+  req.user = user;
   next();
 }
 

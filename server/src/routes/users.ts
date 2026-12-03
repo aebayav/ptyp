@@ -72,7 +72,8 @@ router.put('/:id', async (req: Request, res: Response) => {
   const supplierId = u.role === 'supplier' ? u.supplier_id : null;
   if (u.password) {
     await pool.query(
-      `UPDATE users SET username=$1, password_hash=$2, role=$3, display_name=$4, supplier_id=$5 WHERE id=$6`,
+      `UPDATE users SET username=$1, password_hash=$2, role=$3, display_name=$4, supplier_id=$5,
+              token_version = token_version + 1 WHERE id=$6`,
       [u.username, bcrypt.hashSync(u.password, 10), u.role, u.display_name, supplierId, id]
     );
   } else {
@@ -108,7 +109,11 @@ router.post('/:id/reset-password', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const newPassword = String(req.body?.password || '');
   if (newPassword.length < 6) return res.status(400).json({ error: 'Yeni şifre en az 6 karakter olmalıdır.' });
-  const r = await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [bcrypt.hashSync(newPassword, 10), id]);
+  // Sıfırlanan şifreyle birlikte kullanıcının açık oturumları da kapanır
+  const r = await pool.query(
+    'UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2',
+    [bcrypt.hashSync(newPassword, 10), id]
+  );
   if (r.rowCount === 0) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
   res.json({ ok: true });
 });

@@ -17,6 +17,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MonitorX,
   Map,
   MapPin,
   Menu,
@@ -34,7 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './AuthContext';
-import { api } from './api';
+import { api, setToken } from './api';
 import Modal from './components/Modal';
 import Dashboard from './pages/Dashboard';
 import Portfolyo from './pages/Portfolyo';
@@ -354,7 +355,9 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
     setPwBusy(true);
     setPwMsg(null);
     try {
-      await api.post('/api/auth/change-password', { old_password: oldPw, new_password: newPw });
+      const res = await api.post('/api/auth/change-password', { old_password: oldPw, new_password: newPw });
+      // Sunucu diğer oturumları kapatır ve bu cihaz için yeni token döner
+      if (res?.token) setToken(res.token);
       setPwOpen(false);
       setOldPw('');
       setNewPw('');
@@ -581,6 +584,24 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
                 >
                   <LogOut size={15} strokeWidth={1.75} />
                   <span>Çıkış yap</span>
+                </button>
+                <button
+                  type="button"
+                  className="user-popover-item danger"
+                  onClick={async () => {
+                    setUserMenuOpen(false);
+                    if (!window.confirm('Bu cihaz dahil tüm cihazlardaki oturumlarınız kapatılsın mı?')) return;
+                    try {
+                      await api.post('/api/auth/logout-all', {});
+                    } catch {
+                      /* çevrimdışıysa yalnızca yerel çıkış yapılır */
+                    }
+                    logout();
+                    navigate('/login');
+                  }}
+                >
+                  <MonitorX size={15} strokeWidth={1.75} />
+                  <span>Tüm oturumları kapat</span>
                 </button>
               </div>
             </div>
