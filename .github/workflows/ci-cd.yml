@@ -88,6 +88,8 @@ jobs:
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
+          # Sır yoksa dosya oluşmaz ve chmod düşerdi; boş dosyada ssh accept-new ile anahtarı ekler
+          touch ~/.ssh/known_hosts
           if [ -n "$KNOWN_HOSTS" ]; then
             printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           elif [ -n "$JUMP_HOST" ]; then
