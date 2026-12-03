@@ -41,6 +41,7 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | Saha Günlük Raporu | Günlük personel, ekipman ve imalat kaydı; proje konumundan otomatik hava kaydı (sıcaklık, rüzgar, hamle, yağış — Open-Meteo) ve 5 günlük montaj rüzgar tahmini (`WIND_CAUTION_MS` / `WIND_STOP_MS`) |
 | İSG | Toolbox eğitimleri, ramak kala / kaza kayıtları, personel sertifikaları + bitiş uyarıları |
 | Belge → KMZ | PDF/TIFF/Excel'den otomatik yön + `DİREK NO` sütun tespitiyle DTL tablosunu okuyup KMZ üretme |
+| Asistan | Yerel Ollama modeliyle proje verisine soru-cevap ("bu ay kaç direk dikildi", "hangi açıklıklarda kamulaştırma eksik") ve haftalık özet. Model veritabanına erişmez; sunucunun hazırladığı durum özetinden cevaplar, veri dışarı çıkmaz (`OLLAMA_URL`, `ASSISTANT_MODEL`) |
 | Bildirimler | Gecikmiş görev, dolan İSG sertifikası, mühürlenmemiş hakediş günü, kritik stok, onay bekleyen saha fotoğrafı ve bekleyen saha talebi uyarıları; uygulama içi zil + her sabah yöneticilere e-posta özeti (`SMTP_*`) |
 | Dokümanlar | Pafta, DTL revizyonları ve onay yazıları — projeye bağlı, revizyonlu, dosyalı |
 | Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; izole `DEMO_MODE=true` tek tık 3 rol girişi |

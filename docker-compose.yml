@@ -28,6 +28,9 @@ services:
         condition: service_healthy
     ports:
       - "${PORT:-3000}:3000"
+    # Linux'ta host'taki Ollama / OCR servisine host.docker.internal ile ulaşmak için
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -44,6 +47,9 @@ services:
       OCR_URL: ${OCR_URL:-}
       OCR_API_TOKEN: ${OCR_API_TOKEN:-}
       POLE_PLATE_CHECK: ${POLE_PLATE_CHECK:-1}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL-ptyp-ai}
+      ASSISTANT_TIMEOUT_SEC: ${ASSISTANT_TIMEOUT_SEC:-120}
       EVDS_API_KEY: ${EVDS_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
