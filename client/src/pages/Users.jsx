@@ -9,6 +9,7 @@ const EMPTY_FORM = {
   role: 'supplier',
   supplier_id: '',
   subcontractor_id: '',
+  project_ids: [],
   email: '',
   notify_email: true,
 };
@@ -17,6 +18,7 @@ export default function Users() {
   const [items, setItems] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [subs, setSubs] = useState([]);
+  const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null); // {mode:'new'|'edit', item?}
@@ -35,6 +37,7 @@ export default function Users() {
       setItems(u);
       setSuppliers(s);
       api.get('/api/subcontractors').then(setSubs).catch(() => {});
+      api.get('/api/projects').then(setProjects).catch(() => {});
       api.get('/api/notifications/email-status').then(setMailStatus).catch(() => {});
     } catch (e) {
       setError(e.message);
@@ -63,9 +66,16 @@ export default function Users() {
       subcontractor_id: item.subcontractor_id == null ? '' : String(item.subcontractor_id),
       email: item.email || '',
       notify_email: item.notify_email !== false,
+      project_ids: [],
     });
     setFormError(null);
     setModal({ mode: 'edit', item });
+    if (item.role === 'inspector') {
+      api
+        .get(`/api/inspection/inspectors/${item.id}/projects`)
+        .then((ids) => setForm((f) => ({ ...f, project_ids: ids })))
+        .catch(() => {});
+    }
   }
 
   function set(field) {
@@ -82,8 +92,10 @@ export default function Users() {
       subcontractor_id: form.role === 'subcontractor' ? form.subcontractor_id : '',
     };
     try {
-      if (modal.mode === 'new') await api.post('/api/users', payload);
-      else await api.put(`/api/users/${modal.item.id}`, payload);
+      const saved = modal.mode === 'new' ? await api.post('/api/users', payload) : await api.put(`/api/users/${modal.item.id}`, payload);
+      if (form.role === 'inspector') {
+        await api.put(`/api/inspection/inspectors/${saved.id}/projects`, { project_ids: form.project_ids });
+      }
       setModal(null);
       await load();
     } catch (err) {
@@ -199,6 +211,8 @@ export default function Users() {
                       <span className="badge badge-green">Saha Ekibi</span>
                     ) : u.role === 'subcontractor' ? (
                       <span className="badge badge-gray">Taşeron</span>
+                    ) : u.role === 'inspector' ? (
+                      <span className="badge badge-blue">İşveren / Kontrol</span>
                     ) : (
                       <span className="badge badge-amber">Satıcı</span>
                     )}
@@ -281,6 +295,7 @@ export default function Users() {
                   <option value="supplier">Satıcı (sadece teklif)</option>
                   <option value="field">Saha Ekibi (saha modülü)</option>
                   <option value="subcontractor">Taşeron (kendi hakedişleri)</option>
+                  <option value="inspector">İşveren / Kontrol mühendisi (onay)</option>
                 </select>
               </div>
               {form.role === 'subcontractor' && (
@@ -306,6 +321,28 @@ export default function Users() {
                 </div>
               )}
             </div>
+            {form.role === 'inspector' && (
+              <div className="field">
+                <label>Görebileceği projeler</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {projects.map((p) => (
+                    <label key={p.id} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={form.project_ids.includes(p.id)}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            project_ids: e.target.checked ? [...f.project_ids, p.id] : f.project_ids.filter((x) => x !== p.id),
+                          }))
+                        }
+                      />
+                      {p.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             {form.role === 'supplier' && suppliers.length === 0 && (
               <div className="form-error">
                 Henüz satıcı kaydı yok. Önce <strong>Satıcılar</strong> sayfasından firmayı ekleyin.

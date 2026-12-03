@@ -111,7 +111,9 @@ export default function Login() {
             ? '/saha'
             : user.role === 'subcontractor'
               ? '/taseron'
-              : '/malzemeler',
+              : user.role === 'inspector'
+                ? '/denetim'
+                : '/malzemeler',
       { replace: true }
     );
   }
