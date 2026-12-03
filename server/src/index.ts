@@ -37,6 +37,9 @@ import costsRouter from './routes/costs';
 import inspectionRouter from './routes/inspection';
 import assistantRouter from './routes/assistant';
 import gesResRouter from './routes/ges-res';
+import fleetRouter from './routes/fleet';
+import personnelRouter from './routes/personnel';
+import executiveReportRouter from './routes/executive-report';
 import { startNotificationScheduler } from './notifications';
 import { startLedgerAnchorScheduler } from './ledger-anchor';
 import { startLedgerAutoseal } from './ledger-autoseal';
@@ -81,6 +84,9 @@ app.use('/api/costs', costsRouter);
 app.use('/api/inspection', inspectionRouter);
 app.use('/api/assistant', assistantRouter);
 app.use('/api/ges-res', gesResRouter);
+app.use('/api/fleet', fleetRouter);
+app.use('/api/personnel', personnelRouter);
+app.use('/api/reports/executive', executiveReportRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------

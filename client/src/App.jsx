@@ -35,7 +35,10 @@ import {
   Search,
   Sun,
   TrendingUp,
+  Truck,
+  UserCheck,
   Users as UsersIcon,
+  FileBarChart2,
   Warehouse,
   X,
   Zap,
@@ -79,6 +82,9 @@ import GesResField from './pages/ges-res/GesResField';
 import GesResMap from './pages/ges-res/GesResMap';
 import GesResHakedis from './pages/ges-res/GesResHakedis';
 import GesResCommissioning from './pages/ges-res/GesResCommissioning';
+import MakineParki from './pages/MakineParki';
+import Puantaj from './pages/Puantaj';
+import YoneticiRaporu from './pages/YoneticiRaporu';
 
 const OWNER_GROUPS = [
   {
@@ -88,6 +94,7 @@ const OWNER_GROUPS = [
       { to: '/', label: 'Genel bakış', icon: LayoutDashboard, end: true },
       { to: '/portfoy', label: 'Portföy', icon: Briefcase },
       { to: '/projeler', label: 'Projeler', icon: FolderPlus },
+      { to: '/yonetici-raporu', label: 'Yönetici raporu', icon: FileBarChart2 },
       { to: '/asistan', label: 'Asistan', icon: Sparkles },
     ],
   },
@@ -99,6 +106,8 @@ const OWNER_GROUPS = [
       { to: '/is-takibi', label: 'İş takibi ve güzergah', icon: Activity },
       { to: '/planlama', label: 'Plan ve gerçekleşme', icon: TrendingUp },
       { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/puantaj', label: 'Personel puantajı', icon: UserCheck },
+      { to: '/makine-parki', label: 'Makine parkı', icon: Truck },
       { to: '/isg', label: 'İSG', icon: HardHat },
     ],
   },
@@ -143,6 +152,8 @@ const FIELD_GROUPS = [
     items: [
       { to: '/saha', label: 'Saha ve direk takibi', icon: MapPin },
       { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/puantaj', label: 'Personel puantajı', icon: UserCheck },
+      { to: '/makine-parki', label: 'Makine parkı', icon: Truck },
       { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
     ],
   },
@@ -181,6 +192,8 @@ const GES_RES_OWNER_GROUPS = [
     label: 'Saha & İSG',
     items: [
       { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/puantaj', label: 'Personel puantajı', icon: UserCheck },
+      { to: '/makine-parki', label: 'Makine parkı', icon: Truck },
       { to: '/isg', label: 'İSG', icon: HardHat },
     ],
   },
@@ -193,6 +206,7 @@ const GES_RES_OWNER_GROUPS = [
       { to: '/saticilar', label: 'Satıcılar', icon: Building2 },
       { to: '/teklifler', label: 'Teklif karşılaştırma', icon: FileSpreadsheet },
       { to: '/dokumanlar', label: 'Dokümanlar', icon: FolderOpen },
+      { to: '/yonetici-raporu', label: 'Yönetici raporu', icon: FileBarChart2 },
       { to: '/asistan', label: 'Asistan', icon: Sparkles },
       { to: '/kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
     ],
@@ -208,6 +222,8 @@ const GES_RES_FIELD_GROUPS = [
       { to: '/ges-res/harita', label: 'Santral haritası', icon: MapPin },
       { to: '/ges-res/devreye-alma', label: 'Test & devreye alma', icon: CheckCircle2 },
       { to: '/gunluk-raporlar', label: 'Günlük raporlar', icon: ClipboardList },
+      { to: '/puantaj', label: 'Personel puantajı', icon: UserCheck },
+      { to: '/makine-parki', label: 'Makine parkı', icon: Truck },
       { to: '/isg', label: 'İSG ve toolbox', icon: HardHat },
     ],
   },
@@ -932,6 +948,9 @@ function Shell() {
               <Route path="/saha" element={<Saha />} />
               <Route path="/saha/direk/:proje/:direk" element={<Saha />} />
               <Route path="/gunluk-raporlar" element={<DailyReports />} />
+              <Route path="/puantaj" element={<Puantaj />} />
+              <Route path="/makine-parki" element={<MakineParki />} />
+              <Route path="/yonetici-raporu" element={<YoneticiRaporu />} />
               <Route path="/isg" element={<Isg />} />
               <Route path="/dokumanlar" element={<Dokumanlar />} />
               <Route path="/belge-kmz" element={<DocumentKmz />} />
@@ -951,6 +970,8 @@ function Shell() {
               <Route path="/ges-res/harita" element={<GesResMap />} />
               <Route path="/ges-res/devreye-alma" element={<GesResCommissioning />} />
               <Route path="/gunluk-raporlar" element={<DailyReports />} />
+              <Route path="/puantaj" element={<Puantaj />} />
+              <Route path="/makine-parki" element={<MakineParki />} />
               <Route path="/isg" element={<Isg />} />
               <Route path="*" element={<Navigate to="/saha" replace />} />
             </>

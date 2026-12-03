@@ -1137,6 +1137,81 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 25,
+    name: 'fleet_personnel_reports',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS fleet_equipment (
+          id              SERIAL PRIMARY KEY,
+          project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          code            TEXT NOT NULL,
+          name            TEXT NOT NULL,
+          category        TEXT NOT NULL DEFAULT 'diger',
+          plate_or_serial TEXT NOT NULL DEFAULT '',
+          ownership       TEXT NOT NULL DEFAULT 'kiralik',
+          vendor_name     TEXT NOT NULL DEFAULT '',
+          daily_rate      NUMERIC(14,2) NOT NULL DEFAULT 0,
+          hourly_rate     NUMERIC(14,2) NOT NULL DEFAULT 0,
+          status          TEXT NOT NULL DEFAULT 'aktif',
+          notes           TEXT NOT NULL DEFAULT '',
+          created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE(project_id, code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_fleet_equipment_project ON fleet_equipment(project_id);
+
+        CREATE TABLE IF NOT EXISTS fleet_logs (
+          id               SERIAL PRIMARY KEY,
+          project_id       INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          equipment_id     INTEGER NOT NULL REFERENCES fleet_equipment(id) ON DELETE CASCADE,
+          log_date         DATE NOT NULL DEFAULT CURRENT_DATE,
+          hours_worked     NUMERIC(8,2) NOT NULL DEFAULT 0,
+          fuel_liters      NUMERIC(10,2) NOT NULL DEFAULT 0,
+          fuel_cost        NUMERIC(14,2) NOT NULL DEFAULT 0,
+          rental_cost      NUMERIC(14,2) NOT NULL DEFAULT 0,
+          maintenance_cost NUMERIC(14,2) NOT NULL DEFAULT 0,
+          total_cost       NUMERIC(14,2) NOT NULL DEFAULT 0,
+          operator_name    TEXT NOT NULL DEFAULT '',
+          notes            TEXT NOT NULL DEFAULT '',
+          created_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_fleet_logs_project_date ON fleet_logs(project_id, log_date DESC);
+
+        CREATE TABLE IF NOT EXISTS site_personnel (
+          id                   SERIAL PRIMARY KEY,
+          project_id           INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          full_name            TEXT NOT NULL,
+          role_title           TEXT NOT NULL DEFAULT '',
+          team_name            TEXT NOT NULL DEFAULT '',
+          tc_or_sicil          TEXT NOT NULL DEFAULT '',
+          phone                TEXT NOT NULL DEFAULT '',
+          daily_wage           NUMERIC(14,2) NOT NULL DEFAULT 0,
+          overtime_hourly_rate NUMERIC(14,2) NOT NULL DEFAULT 0,
+          status               TEXT NOT NULL DEFAULT 'aktif',
+          notes                TEXT NOT NULL DEFAULT '',
+          created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_site_personnel_project ON site_personnel(project_id);
+
+        CREATE TABLE IF NOT EXISTS attendance_logs (
+          id             SERIAL PRIMARY KEY,
+          project_id     INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          person_id      INTEGER NOT NULL REFERENCES site_personnel(id) ON DELETE CASCADE,
+          work_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+          status         TEXT NOT NULL DEFAULT 'tam',
+          overtime_hours NUMERIC(6,2) NOT NULL DEFAULT 0,
+          computed_cost  NUMERIC(14,2) NOT NULL DEFAULT 0,
+          cert_warning   TEXT NOT NULL DEFAULT '',
+          notes          TEXT NOT NULL DEFAULT '',
+          created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE(person_id, work_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_attendance_logs_project_date ON attendance_logs(project_id, work_date DESC);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

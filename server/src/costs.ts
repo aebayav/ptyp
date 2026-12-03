@@ -126,7 +126,7 @@ const SUB_COST_SQL = `
   WHERE c.project_id = $1 AND sp.status <> 'draft'`;
 
 export async function projectProfitability(projectId: number) {
-  const [proj, kesif, ledger, payments, budgets, costs, subs, mEarned, mCost] = await Promise.all([
+  const [proj, kesif, ledger, payments, budgets, costs, subs, fleet, labor, mEarned, mCost] = await Promise.all([
     pool.query('SELECT contract_amount::float AS contract_amount FROM projects WHERE id = $1', [projectId]),
     pool.query('SELECT COALESCE(SUM(qty * unit_price), 0)::float AS t FROM kesif_items WHERE project_id = $1', [projectId]),
     pool.query('SELECT COALESCE(SUM(total_amount), 0)::float AS t FROM daily_hakedis_ledger WHERE project_id = $1', [projectId]),
@@ -142,6 +142,8 @@ export async function projectProfitability(projectId: number) {
       [projectId]
     ),
     pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS t FROM (${SUB_COST_SQL}) x`, [projectId]),
+    pool.query('SELECT COALESCE(SUM(total_cost), 0)::float AS t FROM fleet_logs WHERE project_id = $1', [projectId]),
+    pool.query('SELECT COALESCE(SUM(computed_cost), 0)::float AS t FROM attendance_logs WHERE project_id = $1', [projectId]),
     pool.query(
       `SELECT to_char(work_date, 'YYYY-MM') AS month, SUM(total_amount)::float AS amount
        FROM daily_hakedis_ledger WHERE project_id = $1 GROUP BY 1`,
@@ -151,6 +153,8 @@ export async function projectProfitability(projectId: number) {
       `SELECT to_char(cost_date, 'YYYY-MM') AS month, SUM(amount)::float AS amount FROM (
          SELECT cost_date, amount::float AS amount FROM project_costs WHERE project_id = $1
          UNION ALL SELECT cost_date, amount FROM (${SUB_COST_SQL}) s
+         UNION ALL SELECT log_date AS cost_date, total_cost::float AS amount FROM fleet_logs WHERE project_id = $1
+         UNION ALL SELECT work_date AS cost_date, computed_cost::float AS amount FROM attendance_logs WHERE project_id = $1
        ) x GROUP BY 1`,
       [projectId]
     ),
@@ -158,6 +162,8 @@ export async function projectProfitability(projectId: number) {
   if (!proj.rows[0]) return null;
   const costMap: Record<string, number> = Object.fromEntries(costs.rows.map((r) => [r.category, Number(r.amount)]));
   costMap.taseron = (costMap.taseron || 0) + Number(subs.rows[0].t);
+  costMap.ekipman = (costMap.ekipman || 0) + Number(fleet.rows[0].t);
+  costMap.personel = (costMap.personel || 0) + Number(labor.rows[0].t);
   return buildProfitability({
     contractAmount: proj.rows[0].contract_amount,
     kesifTotal: Number(kesif.rows[0].t),

@@ -3006,3 +3006,27 @@ tr.late-row td {
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 10px;
 }
+
+
+@media print {
+  .no-print,
+  .sidebar,
+  .mobile-topbar,
+  .mobile-bottom-nav,
+  .sidebar-backdrop {
+    display: none !important;
+  }
+  .layout {
+    display: block !important;
+  }
+  .main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+  .card,
+  .stat-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}
