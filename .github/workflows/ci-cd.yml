@@ -14,6 +14,21 @@ jobs:
   test:
     name: Test & Build
     runs-on: ubuntu-latest
+    # Veritabanı gerektiren testler (test/*.db.test.ts) bu PostgreSQL servisine karşı koşar
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ptyp_test
+          POSTGRES_PASSWORD: ptyp_test
+          POSTGRES_DB: ptyp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ptyp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -28,8 +43,15 @@ jobs:
       - name: Bağımlılıklar — server
         run: npm --prefix server ci --no-audit --no-fund
 
-      - name: Testler (vitest — parser, tip eşleştirme, DATE regresyonları)
+      - name: Testler (vitest — parser, tip eşleştirme, DATE regresyonları, DB testleri)
         run: npm --prefix server run test
+        env:
+          PTYP_TEST_DB: '1'
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: ptyp_test
+          PGPASSWORD: ptyp_test
+          PGDATABASE: ptyp_test
 
       - name: Bağımlılıklar — client
         run: npm --prefix client ci --no-audit --no-fund
