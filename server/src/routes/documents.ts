@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { pool } from '../db';
 import { config } from '../config';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
+import { UploadRejectedError, contentMatchesExtension, extensionFilter, fileExt } from '../upload-guard';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner'));
@@ -18,9 +19,7 @@ const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     // project_id gövdeden gelir: yalnızca pozitif tam sayı kabul edilir (yol geçişi engeli)
     const pid = Number((_req as AuthedRequest).body?.project_id);
-    if (!Number.isInteger(pid) || pid <= 0) {
-      return cb(Object.assign(new Error('Geçerli bir proje seçin.'), { status: 400 }), '');
-    }
+    if (!Number.isInteger(pid) || pid <= 0) return cb(new UploadRejectedError('Geçerli bir proje seçin.'), '');
     const projectDir = path.join(UPLOAD_DIR, String(pid));
     fs.mkdirSync(projectDir, { recursive: true });
     cb(null, projectDir);
@@ -31,10 +30,28 @@ const storage = multer.diskStorage({
   },
 });
 
+// Mühendislik belgeleri: pafta (dwg/dxf/pdf), DTL (xlsx/pdf/tif), yazışmalar, arşivler
+export const DOC_EXTENSIONS = [
+  '.pdf', '.dwg', '.dxf', '.dwf', '.xlsx', '.xls', '.docx', '.doc', '.csv', '.txt',
+  '.jpg', '.jpeg', '.png', '.tif', '.tiff', '.kmz', '.kml', '.zip', '.rar', '.7z',
+];
+
 const upload = multer({
   storage,
-  limits: { fileSize: 20 * 1024 * 1024 },
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 },
+  fileFilter: extensionFilter(DOC_EXTENSIONS, `Desteklenmeyen belge türü. İzin verilenler: ${DOC_EXTENSIONS.join(', ')}`),
 });
+
+function readHead(filePath: string, bytes = 8192): Buffer {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const n = fs.readSync(fd, buf, 0, bytes, 0);
+    return buf.subarray(0, n);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 export const DOC_CATEGORIES: Record<string, { label: string }> = {
   pafta: { label: 'Pafta / Çizim' },
@@ -73,6 +90,10 @@ router.post('/', upload.single('file'), async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Geçersiz kategori.' });
   }
   if (!req.file) return res.status(400).json({ error: 'Dosya seçilmedi (en fazla 20 MB).' });
+  if (!contentMatchesExtension(readHead(req.file.path), fileExt(req.file.originalname))) {
+    fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'Dosya içeriği uzantısıyla uyuşmuyor; dosya bozuk veya yanlış türde olabilir.' });
+  }
 
   const { rows } = await pool.query(
     `INSERT INTO project_documents (project_id, category, title, revision, file_name, file_path, notes, uploaded_by)
