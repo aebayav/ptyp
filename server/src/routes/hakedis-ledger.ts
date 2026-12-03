@@ -42,7 +42,7 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function ensureProjectPrices(projectId: number): Promise<UnitPriceRow[]> {
+export async function ensureProjectPrices(projectId: number): Promise<UnitPriceRow[]> {
   const existing = await pool.query(
     'SELECT poz_code, stage, item_name, unit, unit_price, notes FROM project_unit_prices WHERE project_id = $1 ORDER BY id',
     [projectId]
