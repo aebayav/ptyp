@@ -31,7 +31,9 @@ import documentsRouter from './routes/documents';
 import hakedisLedgerRouter from './routes/hakedis-ledger';
 import notificationsRouter from './routes/notifications';
 import weatherRouter from './routes/weather';
+import ledgerAnchorsRouter from './routes/ledger-anchors';
 import { startNotificationScheduler } from './notifications';
+import { startLedgerAnchorScheduler } from './ledger-anchor';
 
 validateConfig(); // üretimde güvensiz varsayılanlarla açılmayı reddeder
 const app = express();
@@ -64,6 +66,7 @@ app.use('/api/planning', planningRouter);
 app.use('/api/fiyat-farki', fiyatFarkiRouter);
 app.use('/api/isg', isgRouter);
 app.use('/api/documents', documentsRouter);
+app.use('/api/ledger', ledgerAnchorsRouter);
 app.use('/api/ledger', hakedisLedgerRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/weather', weatherRouter);
@@ -139,6 +142,7 @@ process.on('unhandledRejection', (reason) => {
 initSchema()
   .then(() => {
     startNotificationScheduler();
+    startLedgerAnchorScheduler();
     app.listen(config.port, '0.0.0.0', () => {
       console.log('');
       console.log('  ⚡ PTYP — Elektrik Nakil Hattı & Trafo Merkezi Proje Yönetim Sistemi');

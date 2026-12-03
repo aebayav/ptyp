@@ -56,6 +56,15 @@ export const config = {
   // Montaj rüzgar eşikleri (m/s, 10 m ortalama rüzgar; hamle için 1,5 katı uygulanır)
   windCautionMs: Number(process.env.WIND_CAUTION_MS ?? 8),
   windStopMs: Number(process.env.WIND_STOP_MS ?? 12),
+  // Hakediş defteri dış kanıtı (RFC 3161 zaman damgası). LEDGER_TSA_URL boş = kapalı.
+  ledgerTsaUrl: process.env.LEDGER_TSA_URL ?? 'https://freetsa.org/tsr',
+  // Günlük damgalama saati (Europe/Istanbul, 0-23; otomatik mühürden sonra olmalı); -1 = zamanlayıcı kapalı
+  ledgerAnchorHour: Number(process.env.LEDGER_ANCHOR_HOUR ?? 1),
+  // Damga e-postasının ek alıcıları (virgülle; örn. işveren / kontrol mühendisi)
+  ledgerAnchorEmail: (process.env.LEDGER_ANCHOR_EMAIL || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
 };
 
 /**

@@ -882,6 +882,35 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    // Hakediş defteri dış kanıtı: zincir başı özetinin RFC 3161 zaman damgası
+    // (bağımsız TSA) ile mühürlenmesi. Token, `openssl ts -verify` ile
+    // PTYP'den bağımsız doğrulanabilir.
+    id: 20,
+    name: 'ledger-anchors',
+    async up(c) {
+      await c.query(`
+        CREATE TABLE IF NOT EXISTS ledger_anchors (
+          id            SERIAL PRIMARY KEY,
+          project_id    INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          anchor_date   DATE NOT NULL,
+          head_entry_id INTEGER NOT NULL,
+          head_hash     TEXT NOT NULL,
+          entry_count   INTEGER NOT NULL,
+          canonical     TEXT NOT NULL,
+          digest        TEXT NOT NULL,
+          tsa_url       TEXT,
+          tsa_token     BYTEA,
+          tsa_gen_time  TIMESTAMPTZ,
+          emailed_at    TIMESTAMPTZ,
+          error         TEXT,
+          created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_ledger_anchors_project ON ledger_anchors(project_id, id DESC);
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */

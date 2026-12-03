@@ -29,6 +29,7 @@ export interface MailInput {
   subject: string;
   text: string;
   html?: string;
+  attachments?: { filename: string; content: Buffer | string; contentType?: string }[];
 }
 
 export async function sendMail(m: MailInput): Promise<void> {
