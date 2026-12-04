@@ -31,6 +31,8 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
         ]);
         if (!alive) return;
         setBillable(rows);
+        // Artık faturalanamayan (seçili olmayan) teklifler listede yoktur; kayıtta çıkarılır
+        setSelected((sel) => sel.filter((id) => rows.some((r) => r.quote_id === id)));
         if (next?.invoice_no) setInvoiceNo(next.invoice_no);
       } catch (e) {
         if (alive) setError(e.message);
@@ -45,7 +47,7 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
   }, []);
 
   const byId = (id) => billable.find((b) => b.quote_id === id);
-  const lockCurrency = selected.length > 0 ? byId(selected[0])?.currency : null;
+  const lockCurrency = selected.map(byId).find(Boolean)?.currency || null;
   const chosen = selected.map(byId).filter(Boolean);
   const currency = readOnly ? invoice.currency : lockCurrency || invoice?.currency || 'TRY';
 
@@ -176,7 +178,7 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={!!mismatch}
+                            disabled={!!mismatch && !checked}
                             onChange={() => toggle(b.quote_id)}
                             aria-label={`${b.material_name} seç`}
                           />
@@ -201,7 +203,9 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
           {invalid
             .filter((l) => !byId(l.quote_id))
             .map((l) => (
-              <div key={l.quote_id} className="form-error">{l.material_name}: {l.reason}</div>
+              <div key={l.quote_id} className="form-error">
+                {l.material_name}: {l.reason} Bu kalem kaydedince faturadan çıkarılacak.
+              </div>
             ))}
 
           <div className="field" style={{ marginTop: 12 }}>
