@@ -76,6 +76,15 @@ function mapUnique(e: any): never {
   throw e;
 }
 
+export const TX_CONFLICT = 'İşlem başka bir işlemle çakıştı; lütfen tekrar deneyin.';
+
+/** pg kilitlenme (40P01) ve serileştirme (40001) hatalarını 409 InvoiceError'a çevirir; diğerlerini olduğu gibi döner. */
+export function txConflict(e: unknown): unknown {
+  const code = (e as { code?: string } | null)?.code;
+  if (code === '40P01' || code === '40001') return new InvoiceError(TX_CONFLICT, 409);
+  return e;
+}
+
 async function inTx<T>(fn: (c: Queryable) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
@@ -85,7 +94,7 @@ async function inTx<T>(fn: (c: Queryable) => Promise<T>): Promise<T> {
     return out;
   } catch (e) {
     await client.query('ROLLBACK');
-    mapUnique(e);
+    mapUnique(txConflict(e));
   } finally {
     client.release();
   }
@@ -148,7 +157,7 @@ async function insertLines(db: Queryable, invoiceId: number, ids: number[]): Pro
      SELECT $1, q.id, x.ord, m.code, m.name, m.unit, m.quantity, q.price, ROUND(m.quantity * q.price, 2)
      FROM unnest($2::int[]) WITH ORDINALITY AS x(qid, ord)
      JOIN quotes q ON q.id = x.qid JOIN materials m ON m.id = q.material_id
-     ORDER BY x.ord`,
+     ORDER BY q.id`, // kilitlenmeyi azaltmak için teklif sırasıyla eklenir; position girdi sırasını korur
     [invoiceId, ids]
   );
 }

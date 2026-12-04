@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
 import { Queryable } from '../supplier-notify';
-import { InvoiceError } from '../invoices';
+import { InvoiceError, txConflict } from '../invoices';
 
 const router = Router();
 
@@ -147,8 +147,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
     if (removed === 0) return res.status(404).json({ error: 'Satıcı bulunamadı.' });
   } catch (e) {
     await client.query('ROLLBACK');
-    if (e instanceof InvoiceError) return res.status(e.status).json({ error: e.message });
-    throw e;
+    const err = txConflict(e);
+    if (err instanceof InvoiceError) return res.status(err.status).json({ error: err.message });
+    throw err;
   } finally {
     client.release();
   }

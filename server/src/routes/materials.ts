@@ -4,7 +4,7 @@ import { AuthedRequest, requireAuth, requireRole } from '../auth';
 import { DEADLINE_TZ, parseDeadline } from '../quote-deadline';
 import { Queryable, notifyAllSuppliers } from '../supplier-notify';
 import { assertQuoteDeletable } from './quotes';
-import { InvoiceError, lockedQuotes, releaseDraftLines } from '../invoices';
+import { InvoiceError, lockedQuotes, releaseDraftLines, txConflict } from '../invoices';
 import { trDate } from '../notifications';
 
 const router = Router();
@@ -52,7 +52,7 @@ async function inTx<T>(fn: (c: import('pg').PoolClient) => Promise<T>): Promise<
     return out;
   } catch (e) {
     await client.query('ROLLBACK');
-    throw e;
+    throw txConflict(e);
   } finally {
     client.release();
   }

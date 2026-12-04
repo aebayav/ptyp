@@ -5,7 +5,7 @@ import { toDateOrNull } from '../dates';
 import { QUOTE_SELECT, VALID_CURRENCIES } from '../quote-sql';
 import { BulkQuoteError, saveBulkQuotes } from '../bulk-quotes';
 import { lockSupplierQuoteFields, supplierQuoteBlock } from '../quote-deadline';
-import { InvoiceError, lockedQuotes, releaseDraftLines } from '../invoices';
+import { InvoiceError, lockedQuotes, releaseDraftLines, txConflict } from '../invoices';
 import { Queryable, notifySupplier } from '../supplier-notify';
 
 const router = Router();
@@ -47,7 +47,7 @@ async function inTx<T>(fn: (c: import('pg').PoolClient) => Promise<T>): Promise<
     return out;
   } catch (e) {
     await client.query('ROLLBACK');
-    throw e;
+    throw txConflict(e);
   } finally {
     client.release();
   }

@@ -246,4 +246,26 @@ describe.skipIf(!enabled)('satıcı faturası (PostgreSQL)', () => {
     const raw = await db.pool.query('SELECT unit_price::text AS p FROM invoice_lines WHERE invoice_id = $1', [d.id]);
     expect(raw.rows[0].p).toBe('100.00');
   });
+  it('kilitlenme/serileştirme hataları 409 çakışma hatasına çevrilir', () => {
+    for (const code of ['40P01', '40001']) {
+      const e = inv.txConflict(Object.assign(new Error('pg'), { code })) as InstanceType<typeof inv.InvoiceError>;
+      expect(e).toBeInstanceOf(inv.InvoiceError);
+      expect(e.status).toBe(409);
+      expect(e.message).toBe('İşlem başka bir işlemle çakıştı; lütfen tekrar deneyin.');
+    }
+    const other = Object.assign(new Error('pg'), { code: '23503' });
+    expect(inv.txConflict(other)).toBe(other);
+  });
+
+  it('kalemler teklif sırasıyla eklenir ama position girdi sırasını korur', async () => {
+    const qa = await selQuote(A, 1, 10);
+    const qb = await selQuote(A, 1, 20);
+    const d = await inv.createDraft(A, uid, input([qb, qa]));
+    expect(d.lines.map((l) => [l.quote_id, l.position])).toEqual([
+      [qb, 1],
+      [qa, 2],
+    ]);
+    const raw = await db.pool.query('SELECT quote_id FROM invoice_lines WHERE invoice_id = $1 ORDER BY id', [d.id]);
+    expect(raw.rows.map((r) => r.quote_id)).toEqual([qa, qb]);
+  });
 });
