@@ -10,6 +10,7 @@
 import bcrypt from 'bcryptjs';
 import { config } from '../config';
 import { initSchema, pool } from '../db';
+import { createDraft, submitInvoice } from '../invoices';
 
 const DEMO_PASSWORD = process.env.PTYP_DEMO_PASSWORD || 'demo1234';
 const RESET = process.argv.includes('--reset');
@@ -63,6 +64,7 @@ async function seedDemo() {
           work_groups,
           poles,
           quotes,
+          company_profile,
           materials,
           projects,
           users,
@@ -73,16 +75,16 @@ async function seedDemo() {
 
     // 1. Tedarikçiler
     const supplierRows = [
-      ['Anadolu Çelik Direk A.Ş.', 'Mehmet Kaya', '0312 555 11 20', 'teklif@anadoludirek.example', 'Sincan OSB, Ankara', 'Kafes çelik direk ve galvaniz imalatı'],
-      ['Kızılırmak İletken & Kablo San.', 'Ayşe Demir', '0352 555 24 80', 'satis@kizilirmakiletken.example', 'Kayseri OSB', 'ACSR 1272 MCM, 954 MCM, OPGW'],
-      ['Hitit İzolatör & Hırdavat Ltd.', 'Serkan Yıldız', '0216 555 39 10', 'info@hititizolator.example', 'Tuzla, İstanbul', 'Cam/kompozit izolatör ve gergi/askı takımları'],
-      ['Bozkır Hazır Beton & Nakliye', 'Hasan Çelik', '0376 555 47 00', 'sevkiyat@bozkirbeton.example', 'Çankırı Merkez', 'C25/30 temel betonu ve mikser sevkiyatı'],
+      ['Anadolu Çelik Direk A.Ş.', 'Mehmet Kaya', '0312 555 11 20', 'teklif@anadoludirek.example', 'Sincan OSB, Ankara', 'Kafes çelik direk ve galvaniz imalatı', 'Sincan V.D.', '1234567801'],
+      ['Kızılırmak İletken & Kablo San.', 'Ayşe Demir', '0352 555 24 80', 'satis@kizilirmakiletken.example', 'Kayseri OSB', 'ACSR 1272 MCM, 954 MCM, OPGW', 'Kayseri Kurumlar V.D.', '2345678902'],
+      ['Hitit İzolatör & Hırdavat Ltd.', 'Serkan Yıldız', '0216 555 39 10', 'info@hititizolator.example', 'Tuzla, İstanbul', 'Cam/kompozit izolatör ve gergi/askı takımları', 'Tuzla V.D.', '3456789003'],
+      ['Bozkır Hazır Beton & Nakliye', 'Hasan Çelik', '0376 555 47 00', 'sevkiyat@bozkirbeton.example', 'Çankırı Merkez', 'C25/30 temel betonu ve mikser sevkiyatı', 'Çankırı V.D.', '4567890104'],
     ];
     const supplierIds: number[] = [];
     for (const s of supplierRows) {
       const r = await client.query(
-        `INSERT INTO suppliers (name, contact_name, phone, email, address, notes)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        `INSERT INTO suppliers (name, contact_name, phone, email, address, notes, tax_office, tax_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         s
       );
       supplierIds.push(r.rows[0].id);
@@ -100,10 +102,20 @@ async function seedDemo() {
        VALUES ('demo-saha', $1, 'field', 'Emre Aydın (Saha Mühendisi)') RETURNING id`,
       [hash]
     );
-    await client.query(
+    const supplierUserRes = await client.query(
       `INSERT INTO users (username, password_hash, role, display_name, supplier_id)
-       VALUES ('demo-tedarikci', $1, 'supplier', 'Mehmet Kaya (Anadolu Çelik)', $2)`,
+       VALUES ('demo-tedarikci', $1, 'supplier', 'Mehmet Kaya (Anadolu Çelik)', $2) RETURNING id`,
       [hash, supplierIds[0]]
+    );
+    const supplierUserId = supplierUserRes.rows[0].id;
+
+    // Fatura alıcısı (şirket bilgileri)
+    await client.query(
+      `INSERT INTO company_profile (id, name, tax_office, tax_number, address, phone, email)
+       VALUES (1, 'Demo Enerji Taahhüt A.Ş.', 'Çankaya V.D.', '9876543210', 'Çankaya, Ankara', '0312 555 00 00', 'muhasebe@demoenerji.example')
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, tax_office = EXCLUDED.tax_office,
+         tax_number = EXCLUDED.tax_number, address = EXCLUDED.address, phone = EXCLUDED.phone,
+         email = EXCLUDED.email, updated_at = now()`
     );
     const ownerId = ownerRes.rows[0].id;
     const fieldId = fieldRes.rows[0].id;
@@ -130,22 +142,28 @@ async function seedDemo() {
     }
 
     const quoteDefs = [
-      [matIds[0], supplierIds[0], 66800, 'TRY', 25, '2026-12-31', 'accepted', 'Stoktan ilk parti 7 gün'],
+      [matIds[0], supplierIds[0], 66800, 'TRY', 25, '2026-12-31', 'selected', 'Stoktan ilk parti 7 gün'],
       [matIds[0], supplierIds[2], 71200, 'TRY', 35, '2026-12-20', 'received', 'Nakliye hariç'],
-      [matIds[1], supplierIds[1], 239500, 'TRY', 18, '2026-12-31', 'accepted', 'Makara depozitosuz'],
+      [matIds[1], supplierIds[1], 239500, 'TRY', 18, '2026-12-31', 'selected', 'Makara depozitosuz'],
       [matIds[2], supplierIds[1], 178000, 'TRY', 21, '2026-12-25', 'received', 'OTDR test raporu dahil'],
-      [matIds[3], supplierIds[2], 665, 'TRY', 10, '2026-12-31', 'accepted', 'Paletli teslim'],
+      [matIds[3], supplierIds[2], 665, 'TRY', 10, '2026-12-31', 'selected', 'Paletli teslim'],
       [matIds[4], supplierIds[2], 14350, 'TRY', 14, '2026-12-30', 'received', 'Sıcak daldırma galvaniz'],
-      [matIds[5], supplierIds[3], 3380, 'TRY', 2, '2026-12-31', 'accepted', 'Günlük 60 m³ kapasite'],
-      [matIds[6], supplierIds[0], 28900, 'TRY', 7, '2026-12-28', 'received', 'Kantar teslim'],
+      [matIds[5], supplierIds[3], 3380, 'TRY', 2, '2026-12-31', 'selected', 'Günlük 60 m³ kapasite'],
+      [matIds[6], supplierIds[0], 28900, 'TRY', 7, '2026-12-28', 'selected', 'Kantar teslim'],
     ];
+    const quoteIds: number[] = [];
     for (const q of quoteDefs) {
-      await client.query(
+      const r = await client.query(
         `INSERT INTO quotes (material_id, supplier_id, price, currency, delivery_days, validity_date, status, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         q
       );
+      quoteIds.push(r.rows[0].id);
     }
+
+    // Son teklif tarihleri (iki açık malzeme)
+    await client.query(`UPDATE materials SET quote_deadline = now() + interval '2 days' WHERE id = $1`, [matIds[2]]);
+    await client.query(`UPDATE materials SET quote_deadline = now() + interval '12 hours' WHERE id = $1`, [matIds[4]]);
 
     // 4. Proje 1: 154 kV Çankırı – Eldivan ENH (Demo)
     const demoPoles = [
@@ -432,8 +450,20 @@ async function seedDemo() {
     }
 
     await client.query('COMMIT');
+
+    // Fatura: createDraft/submitInvoice kendi havuz bağlantısı ve transaction'ını kullanır,
+    // bu yüzden tohum transaction'ı kapandıktan sonra çağrılır.
+    const draft = await createDraft(supplierIds[0], supplierUserId, {
+      invoice_no: 'PTYP-2026-0001',
+      invoice_date: new Date().toISOString().slice(0, 10),
+      vat_rate: 20,
+      notes: 'Demo fatura',
+      quote_ids: [quoteIds[0]],
+    });
+    await submitInvoice(draft.id, supplierIds[0]);
+
     console.log(
-      `[PTYP DEMO] Demo verisi başarıyla yüklendi (2 proje, 12 direk, 3 demo kullanıcı, teklifler, hakedişler, stok, İSG).`
+      `[PTYP DEMO] Demo verisi başarıyla yüklendi (2 proje, 12 direk, 3 demo kullanıcı, teklifler, 1 gönderilmiş fatura, hakedişler, stok, İSG).`
     );
   } catch (e) {
     await client.query('ROLLBACK');

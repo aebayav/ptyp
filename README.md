@@ -25,7 +25,7 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 |---|---|
 | Portföy & Projeler | Çoklu proje özeti, sektör şablonuyla yeni proje açma/düzenleme, gecikme/uyarı önceliklendirmesi |
 | Tedarik — Malzeme Listesi | Sektör malzemeleri, tedarik durumu, hedef fiyatlar |
-| Tedarik — Satıcılar | Tedarikçi firmalar ve teklif geçmişi |
+| Tedarik — Satıcılar | Tedarikçi firmalar (vergi dairesi / vergi no dahil) ve teklif geçmişi |
 | Tedarik — Teklif & Karşılaştırma | Teklif toplama, en uygun teklifi seçme |
 | Depo & Stok | İrsaliye girişi, sahaya sevk, sarfiyat; kalan stok + keşif karşılaştırması (saha talepleri bağlanabilir) |
 | İş Takibi & Güzergah | İş grupları, görevler, ağırlıklı ilerleme, harita |
@@ -44,9 +44,19 @@ Tek bir kurulumda hangi sektörlerin aktif olacağı `ENABLED_SECTORS` ortam de�
 | Asistan | Yerel Ollama modeliyle proje verisine soru-cevap ("bu ay kaç direk dikildi", "hangi açıklıklarda kamulaştırma eksik") ve haftalık özet. Model veritabanına erişmez; sunucunun hazırladığı durum özetinden cevaplar, veri dışarı çıkmaz (`OLLAMA_URL`, `ASSISTANT_MODEL`) |
 | Bildirimler | Gecikmiş görev, dolan İSG sertifikası, mühürlenmemiş hakediş günü, kritik stok, onay bekleyen saha fotoğrafı ve bekleyen saha talebi uyarıları; uygulama içi zil + her sabah yöneticilere e-posta özeti (`SMTP_*`) |
 | Dokümanlar | Pafta, DTL revizyonları ve onay yazıları — projeye bağlı, revizyonlu, dosyalı |
-| Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; izole `DEMO_MODE=true` tek tık 3 rol girişi |
+| Kullanıcılar | İş sahibi (`owner`), saha (`field`) ve satıcı (`supplier`) hesapları; satıcı hesabı bir tedarikçi firmaya bağlanır; izole `DEMO_MODE=true` tek tık 3 rol girişi |
 
 Tedarikçiler kendi portalında yalnızca açık malzemeleri ve kendi tekliflerini görür.
+
+### Satıcı portalı
+
+- **Son teklif tarihi:** Yönetici açık bir malzemeye son teklif tarihi (Europe/Istanbul; saat girilmezse 23:59) koyar. Süre dolunca satıcı o malzemeye teklif veremez ve teklifini değiştiremez.
+- **Toplu teklif:** Satıcı açık malzemeler için tek ekrandan birden çok teklif girer.
+- **Bildirim zili:** Satıcıya hedefli bildirimler (yeni açılan malzeme, teklifin seçilmesi veya seçimden çıkması, son tarihe 24 saatten az kalması, fatura kararı) yalnızca uygulama içi zilde görünür. Satıcıya e-posta gitmez; bu kayıtlar yöneticilerin sabah özetine de girmez.
+- **Faturalar:** Satıcı, seçilmiş (`selected`) tekliflerinden fatura taslağı oluşturur, düzenler, gönderir veya iptal eder; yönetici yalnızca kabul eder ya da reddeder. KDV oranı 0/1/10/20 (varsayılan 20), para birimi TRY/USD/EUR (bir fatura tek para biriminde). Alıcı bilgileri `company_profile` kaydından gelir.
+- **Önemli:** Üretilen belge **"FATURA (Proforma)"** başlıklı bir PDF'tir ve **e-Fatura değildir**; resmi fatura yerine geçmez.
+
+Demo ortamında (`seed-demo.ts`) Anadolu Çelik için gönderilmiş bir fatura, faturalanabilir bir teklif ve son teklif tarihli iki açık malzeme hazır gelir.
 
 ## E-posta bildirimleri
 
