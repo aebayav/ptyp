@@ -93,7 +93,7 @@ export default function SupplierQuotes() {
                   <td className="muted">{fmtDate(q.validity_date)}</td>
                   <td>
                     <StatusBadge meta={QUOTE_STATUS[q.status]} />
-                    {q.invoice_no && (
+                    {q.invoice_no && q.invoice_status !== 'draft' && (
                       <>
                         {' '}
                         <span className="badge badge-blue">Faturalandı: {q.invoice_no}</span>
