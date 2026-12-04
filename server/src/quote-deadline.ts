@@ -5,6 +5,12 @@ export const DEADLINE_TZ = 'Europe/Istanbul';
 
 const INVALID = 'Son teklif tarihi geçersiz.';
 
+/**
+ * Son teklif tarihi o dakikanın SONUNDA dolar (23:59 → 24:00'te kapanır). SQL'de malzemenin kapanış anı;
+ * `alias` boşsa sütun nitelendirilmez.
+ */
+export const deadlineClosesAt = (alias = '') => `(${alias ? alias + '.' : ''}quote_deadline + interval '1 minute')`;
+
 /** '' | null | undefined → null; 'YYYY-MM-DD' → 23:59; 'YYYY-MM-DD[T ]HH:mm' → olduğu gibi. */
 export function parseDeadline(raw: unknown): string | null {
   if (raw == null) return null;
@@ -26,7 +32,7 @@ export function parseDeadline(raw: unknown): string | null {
 /** null = teklif verilebilir; aksi halde kullanıcıya gösterilecek mesaj. */
 export async function supplierQuoteBlock(db: Queryable, materialId: number): Promise<string | null> {
   const { rows } = await db.query(
-    `SELECT status, (quote_deadline IS NOT NULL AND quote_deadline < now()) AS passed
+    `SELECT status, (quote_deadline IS NOT NULL AND ${deadlineClosesAt()} <= now()) AS passed
      FROM materials WHERE id = $1`,
     [materialId]
   );

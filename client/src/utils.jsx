@@ -50,7 +50,8 @@ export function deadlineInfo(iso, now = new Date()) {
   if (!iso) return { text: 'Süre sınırı yok', level: 'none' };
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { text: 'Süre sınırı yok', level: 'none' };
-  const ms = d.getTime() - now.getTime();
+  // Son teklif dakikasının sonunda dolar (23:59 → 24:00); kalan süre kapanış anına göre hesaplanır.
+  const ms = d.getTime() + 60000 - now.getTime();
   if (ms <= 0) return { text: 'Süre doldu', level: 'passed' };
   const pad = (n) => String(n).padStart(2, '0');
   const when = `${d.getDate()} ${TR_MONTHS[d.getMonth()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;

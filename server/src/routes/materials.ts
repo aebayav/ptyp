@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
-import { DEADLINE_TZ, parseDeadline } from '../quote-deadline';
+import { DEADLINE_TZ, deadlineClosesAt, parseDeadline } from '../quote-deadline';
 import { Queryable, notifyAllSuppliers } from '../supplier-notify';
 import { assertQuoteDeletable } from './quotes';
 import { InvoiceError, lockedQuotes, releaseDraftLines, txConflict } from '../invoices';
@@ -74,7 +74,7 @@ router.get('/', requireAuth, requireRole('owner', 'supplier'), async (req: Authe
   if (req.user!.role === 'supplier') {
     const { rows } = await pool.query(
       `SELECT id, code, name, category, spec, unit, quantity, status, quote_deadline,
-              (quote_deadline IS NOT NULL AND quote_deadline < now()) AS deadline_passed
+              (quote_deadline IS NOT NULL AND ${deadlineClosesAt()} <= now()) AS deadline_passed
        FROM materials WHERE status = 'open' ORDER BY code`
     );
     return res.json(rows);

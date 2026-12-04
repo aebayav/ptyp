@@ -16,6 +16,7 @@ import { lateTaskSql } from './late-filter';
 import { buildStockSummary } from './routes/stock';
 import { isMailEnabled, sendMail } from './mailer';
 import { addDays, projectWeather, todayIstanbul } from './weather';
+import { deadlineClosesAt } from './quote-deadline';
 
 export type Severity = 'info' | 'warning' | 'critical';
 
@@ -262,7 +263,7 @@ async function quoteDeadline(db: Queryable): Promise<Alert[]> {
     FROM materials m
     CROSS JOIN suppliers s
     WHERE m.status = 'open'
-      AND m.quote_deadline >= now() AND m.quote_deadline <= now() + interval '24 hours'
+      AND ${deadlineClosesAt('m')} > now() AND ${deadlineClosesAt('m')} <= now() + interval '24 hours'
       AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.material_id = m.id AND q.supplier_id = s.id)
     ORDER BY m.id, s.id`);
   return rows.map((r) => ({

@@ -29,7 +29,7 @@ describe.skipIf(!enabled)('son teklif tarihi (PostgreSQL)', () => {
   });
 
   it('süresi geçmiş malzemeye satıcı teklif veremez', async () => {
-    const id = await mat('past', `now() - interval '1 minute'`);
+    const id = await mat('past', `now() - interval '2 minutes'`);
     expect(await qd.supplierQuoteBlock(db.pool, id)).toBe('Bu malzeme için son teklif tarihi geçti.');
   });
 
@@ -63,5 +63,18 @@ describe.skipIf(!enabled)('son teklif tarihi (PostgreSQL)', () => {
     const id = await mat('far', `now() + interval '30 hours'`);
     const alerts = (await n.RULES.quote_deadline(db.pool)).filter((a) => a.key.startsWith(`quote_deadline:m${id}:`));
     expect(alerts).toHaveLength(0);
+  });
+  it('son teklif dakikasının sonuna kadar açık (23:59 → 24:00 kapanır)', async () => {
+    const open = await mat('edge-open', `now() - interval '30 seconds'`);
+    expect(await qd.supplierQuoteBlock(db.pool, open)).toBeNull();
+    const closed = await mat('edge-closed', `now() - interval '61 seconds'`);
+    expect(await qd.supplierQuoteBlock(db.pool, closed)).toBe('Bu malzeme için son teklif tarihi geçti.');
+    const rule = (await n.RULES.quote_deadline(db.pool)).filter((a) => a.key.startsWith(`quote_deadline:m${open}:`));
+    expect(rule.some((a) => a.supplier_id === sidB)).toBe(true);
+    const gone = (await n.RULES.quote_deadline(db.pool)).filter((a) => a.key.startsWith(`quote_deadline:m${closed}:`));
+    expect(gone).toHaveLength(0);
+    const near = await mat('edge-24h', `now() + interval '23 hours 59 minutes 30 seconds'`);
+    const nearAlerts = (await n.RULES.quote_deadline(db.pool)).filter((a) => a.key.startsWith(`quote_deadline:m${near}:`));
+    expect(nearAlerts).toHaveLength(0);
   });
 });
