@@ -1,56 +1,85 @@
 // Uygulama içi bildirim merkezi + e-posta ayarları.
 import { Router, Response } from 'express';
 import { pool } from '../db';
-import { AuthedRequest, requireAuth, requireRole } from '../auth';
+import { AuthedRequest, Role, requireAuth, requireRole } from '../auth';
 import { sensitiveLimiter } from '../security';
 import { isMailEnabled, sendMail } from '../mailer';
 import { syncNotifications } from '../notifications';
+import type { Queryable } from '../supplier-notify';
 
 const router = Router();
-router.use(requireAuth, requireRole('owner', 'field'));
+router.use(requireAuth, requireRole('owner', 'field', 'supplier'));
 
 // Saha ekibi yalnızca sahayı ilgilendiren uyarıları görür
 const FIELD_KINDS = ['cert_expiring', 'photo_review', 'saha_requests', 'wind_forecast'];
 
-function kindFilter(req: AuthedRequest): string[] | null {
-  return req.user!.role === 'field' ? FIELD_KINDS : null;
+interface NotifUser {
+  id: number;
+  role: Role;
+  supplier_id: number | null;
+}
+
+/**
+ * Kullanıcının görebileceği kayıtlar için kapsam: satıcı yalnızca kendi satıcısına hedefli
+ * kayıtları, owner/field yalnızca personele (supplier_id NULL) hedefli kayıtları görür.
+ * $1 = supplier_id (staff için NULL), $2 = tür filtresi (NULL = hepsi).
+ */
+const SCOPE_SQL = `(($1::int IS NULL AND n.supplier_id IS NULL) OR n.supplier_id = $1::int)
+     AND ($2::text[] IS NULL OR n.kind = ANY($2::text[]))`;
+
+function scopeParams(user: NotifUser): [number | null, string[] | null] | null {
+  if (user.role === 'supplier') return user.supplier_id ? [user.supplier_id, null] : null;
+  return [null, user.role === 'field' ? FIELD_KINDS : null];
 }
 
 // Açık bildirimler (en yeni / en kritik önce) + okunmamış sayısı
-router.get('/', async (req: AuthedRequest, res: Response) => {
-  const kinds = kindFilter(req);
-  const { rows } = await pool.query(
+export async function listNotifications(
+  db: Queryable,
+  user: NotifUser
+): Promise<{ items: any[]; unread: number }> {
+  const scope = scopeParams(user);
+  if (!scope) return { items: [], unread: 0 };
+  const { rows } = await db.query(
     `SELECT n.id, n.kind, n.severity, n.project_id, n.title, n.body, n.link, n.updated_at,
             (r.user_id IS NOT NULL) AS read
      FROM notifications n
-     LEFT JOIN notification_reads r ON r.notification_id = n.id AND r.user_id = $1
-     WHERE n.resolved_at IS NULL AND ($2::text[] IS NULL OR n.kind = ANY($2::text[]))
+     LEFT JOIN notification_reads r ON r.notification_id = n.id AND r.user_id = $3
+     WHERE n.resolved_at IS NULL AND ${SCOPE_SQL}
      ORDER BY CASE n.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, n.updated_at DESC
      LIMIT 100`,
-    [req.user!.id, kinds]
+    [...scope, user.id]
   );
-  res.json({ items: rows, unread: rows.filter((r) => !r.read).length });
+  return { items: rows, unread: rows.filter((r) => !r.read).length };
+}
+
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  res.json(await listNotifications(pool, req.user!));
 });
 
 router.post('/:id/read', async (req: AuthedRequest, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Geçersiz bildirim.' });
-  await pool.query(
-    `INSERT INTO notification_reads (notification_id, user_id)
-     SELECT id, $2 FROM notifications WHERE id = $1 ON CONFLICT DO NOTHING`,
-    [id, req.user!.id]
-  );
+  const scope = scopeParams(req.user!);
+  if (scope) {
+    await pool.query(
+      `INSERT INTO notification_reads (notification_id, user_id)
+       SELECT n.id, $3 FROM notifications n WHERE n.id = $4 AND ${SCOPE_SQL} ON CONFLICT DO NOTHING`,
+      [...scope, req.user!.id, id]
+    );
+  }
   res.json({ ok: true });
 });
 
 router.post('/read-all', async (req: AuthedRequest, res: Response) => {
-  await pool.query(
-    `INSERT INTO notification_reads (notification_id, user_id)
-     SELECT id, $1 FROM notifications
-     WHERE resolved_at IS NULL AND ($2::text[] IS NULL OR kind = ANY($2::text[]))
-     ON CONFLICT DO NOTHING`,
-    [req.user!.id, kindFilter(req)]
-  );
+  const scope = scopeParams(req.user!);
+  if (scope) {
+    await pool.query(
+      `INSERT INTO notification_reads (notification_id, user_id)
+       SELECT n.id, $3 FROM notifications n WHERE n.resolved_at IS NULL AND ${SCOPE_SQL}
+       ON CONFLICT DO NOTHING`,
+      [...scope, req.user!.id]
+    );
+  }
   res.json({ ok: true });
 });
 

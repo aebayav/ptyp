@@ -23,6 +23,7 @@ export interface Alert {
   kind: string;
   severity: Severity;
   project_id: number | null;
+  supplier_id?: number | null;
   title: string;
   body: string;
   link: string;
@@ -295,8 +296,8 @@ export async function syncNotifications(): Promise<{ open: number; created: numb
     for (const a of alerts) {
       const hash = contentHash(a);
       const r = await client.query(
-        `INSERT INTO notifications (dedupe_key, kind, severity, project_id, title, body, link, content_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO notifications (dedupe_key, kind, severity, project_id, title, body, link, content_hash, supplier_id, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'rule')
          ON CONFLICT (dedupe_key) DO UPDATE
            SET severity = EXCLUDED.severity, title = EXCLUDED.title, body = EXCLUDED.body,
                link = EXCLUDED.link, content_hash = EXCLUDED.content_hash, updated_at = now(),
@@ -304,7 +305,7 @@ export async function syncNotifications(): Promise<{ open: number; created: numb
            WHERE notifications.content_hash IS DISTINCT FROM EXCLUDED.content_hash
               OR notifications.resolved_at IS NOT NULL
          RETURNING id, (xmax = 0) AS inserted`,
-        [a.key, a.kind, a.severity, a.project_id, a.title, a.body, a.link, hash]
+        [a.key, a.kind, a.severity, a.project_id, a.title, a.body, a.link, hash, a.supplier_id ?? null]
       );
       if (r.rowCount) {
         if (r.rows[0].inserted) created++;
@@ -314,8 +315,13 @@ export async function syncNotifications(): Promise<{ open: number; created: numb
     const keys = alerts.map((a) => a.key);
     const res = await client.query(
       `UPDATE notifications SET resolved_at = now()
-       WHERE resolved_at IS NULL AND NOT (dedupe_key = ANY($1::text[])) AND NOT (kind = ANY($2::text[]))`,
+       WHERE resolved_at IS NULL AND source = 'rule' AND NOT (dedupe_key = ANY($1::text[])) AND NOT (kind = ANY($2::text[]))`,
       [keys, failed]
+    );
+    // Olay bildirimleri kural motoruyla çözülmez; yalnızca 30 günden eskileri kapatılır
+    await client.query(
+      `UPDATE notifications SET resolved_at = now()
+       WHERE source = 'event' AND resolved_at IS NULL AND created_at < now() - interval '30 days'`
     );
     await client.query('COMMIT');
     return { open: alerts.length, created, resolved: res.rowCount ?? 0 };
@@ -407,7 +413,7 @@ export async function sendDailyDigest(now = new Date()): Promise<{ sent: boolean
 
   try {
     const { rows } = await pool.query(
-      `SELECT severity, title, body, link FROM notifications WHERE resolved_at IS NULL`
+      `SELECT severity, title, body, link FROM notifications WHERE resolved_at IS NULL AND supplier_id IS NULL`
     );
     const recipients = await digestRecipients();
     if (rows.length === 0 || recipients.length === 0) {
