@@ -2,20 +2,13 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
 import { toDateOrNull } from '../dates';
+import { QUOTE_SELECT, VALID_CURRENCIES } from '../quote-sql';
+import { BulkQuoteError, saveBulkQuotes } from '../bulk-quotes';
 import { lockSupplierQuoteFields, supplierQuoteBlock } from '../quote-deadline';
 
 const router = Router();
 
 const VALID_STATUSES = ['requested', 'received', 'selected'];
-const VALID_CURRENCIES = ['TRY', 'USD', 'EUR'];
-
-const QUOTE_SELECT = `
-  SELECT q.*, m.name AS material_name, m.code AS material_code, m.unit, m.quantity,
-         s.name AS supplier_name
-  FROM quotes q
-  JOIN materials m ON m.id = q.material_id
-  JOIN suppliers s ON s.id = q.supplier_id
-`;
 
 // Teklif listesi:
 //  - owner: tüm teklifler (karşılaştırma için)
@@ -36,6 +29,33 @@ router.get('/', requireAuth, requireRole('owner', 'supplier'), async (req: Authe
     : ' ORDER BY q.price ASC, q.created_at DESC';
   const { rows } = await pool.query(QUOTE_SELECT + where + order, params);
   res.json(rows);
+});
+
+// Toplu teklif (yalnızca supplier): hep-ya-hiç. /:id route'larından önce tanımlanmalı.
+router.post('/bulk', requireAuth, requireRole('supplier'), async (req: AuthedRequest, res: Response) => {
+  const sid = req.user!.supplier_id;
+  if (!sid) {
+    return res.status(403).json({ error: 'Hesabınız bir satıcı firmasına bağlı değil. Yöneticinizle iletişime geçin.' });
+  }
+  const body = req.body || {};
+  try {
+    const quotes = await saveBulkQuotes(sid, {
+      currency: String(body.currency || 'TRY'),
+      validity_date: body.validity_date == null ? '' : String(body.validity_date),
+      notes: String(body.notes || ''),
+      items: Array.isArray(body.items)
+        ? body.items.map((i: any) => ({
+            material_id: Number(i?.material_id),
+            price: Number(i?.price),
+            delivery_days: i?.delivery_days === '' || i?.delivery_days == null ? null : Number(i.delivery_days),
+          }))
+        : [],
+    });
+    res.json({ quotes });
+  } catch (e) {
+    if (e instanceof BulkQuoteError) return res.status(400).json({ error: e.message, row_errors: e.rowErrors });
+    throw e;
+  }
 });
 
 function normalize(body: any) {
