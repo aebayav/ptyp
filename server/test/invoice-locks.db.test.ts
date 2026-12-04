@@ -120,6 +120,24 @@ describe.skipIf(!enabled)('fatura kilidi ve seçim bildirimleri (PostgreSQL)', (
     expect(e.message).toBe('Bu satıcının faturaları var; geçmiş korunması için silinemez.');
   });
 
+  it('iptal edilmiş faturadaki teklif silinemez ama düzenlenebilir/seçimi kaldırılabilir', async () => {
+    const m = await mkMaterial();
+    const q = await mkQuote(m.id, A);
+    const d = await draft(A, [q]);
+    await inv.submitInvoice(d.id, A);
+    await inv.decideInvoice(d.id, uid, 'reject', 'hatalı');
+    await fail(quotes.assertQuoteMutable(db.pool, q));
+    await inv.cancelInvoice(d.id, A);
+    await quotes.assertQuoteMutable(db.pool, q);
+    await quotes.unselectQuote(db.pool, q);
+    const e = await fail(quotes.assertQuoteDeletable(db.pool, [q]));
+    expect(e.status).toBe(409);
+    expect(e.message).toBe(
+      `Bu teklif ${d.invoice_no} numaralı iptal edilmiş faturada kayıtlı; geçmiş korunması için silinemez.`
+    );
+    await quotes.assertQuoteDeletable(db.pool, []);
+  });
+
   it('yalnızca taslağı olan satıcı silinebilir (taslak faturalar da gider)', async () => {
     const S = await mkSupplier();
     const m = await mkMaterial();

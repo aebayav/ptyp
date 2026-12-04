@@ -22,6 +22,22 @@ export async function assertQuoteMutable(db: Queryable, quoteId: number): Promis
   if (no) throw new InvoiceError(`Bu teklif ${no} numaralı faturada; ${LOCK_SUFFIX}`, 409);
 }
 
+/** Silmeden önce (taslak kalemler bırakıldıktan sonra) çağrılır: hâlâ fatura kalemi olan teklif silinemez. */
+export async function assertQuoteDeletable(db: Queryable, quoteIds: number[]): Promise<void> {
+  if (quoteIds.length === 0) return;
+  const { rows } = await db.query(
+    `SELECT i.invoice_no FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id
+     WHERE l.quote_id = ANY($1::int[]) ORDER BY l.id LIMIT 1`,
+    [quoteIds]
+  );
+  if (rows.length) {
+    throw new InvoiceError(
+      `Bu teklif ${rows[0].invoice_no} numaralı iptal edilmiş faturada kayıtlı; geçmiş korunması için silinemez.`,
+      409
+    );
+  }
+}
+
 async function inTx<T>(fn: (c: import('pg').PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
@@ -279,6 +295,7 @@ router.delete('/:id', requireAuth, requireRole('owner', 'supplier'), async (req:
     const removed = await inTx(async (c) => {
       await assertQuoteMutable(c, id);
       await releaseDraftLines(c, [id]);
+      await assertQuoteDeletable(c, [id]);
       const r = await c.query('DELETE FROM quotes WHERE id = $1', [id]);
       return r.rowCount ?? 0;
     });

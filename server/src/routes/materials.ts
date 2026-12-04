@@ -3,6 +3,7 @@ import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
 import { DEADLINE_TZ, parseDeadline } from '../quote-deadline';
 import { Queryable, notifyAllSuppliers } from '../supplier-notify';
+import { assertQuoteDeletable } from './quotes';
 import { InvoiceError, lockedQuotes, releaseDraftLines } from '../invoices';
 import { trDate } from '../notifications';
 
@@ -214,7 +215,9 @@ router.delete('/:id', requireAuth, requireRole('owner'), async (req: Request, re
     const removed = await inTx(async (c) => {
       await assertMaterialMutable(c, id, 'delete');
       const q = await c.query('SELECT id FROM quotes WHERE material_id = $1', [id]);
-      await releaseDraftLines(c, q.rows.map((r) => Number(r.id)));
+      const ids = q.rows.map((r) => Number(r.id));
+      await releaseDraftLines(c, ids);
+      await assertQuoteDeletable(c, ids);
       const r = await c.query('DELETE FROM materials WHERE id = $1', [id]);
       return r.rowCount ?? 0;
     });
