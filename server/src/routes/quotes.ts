@@ -5,10 +5,110 @@ import { toDateOrNull } from '../dates';
 import { QUOTE_SELECT, VALID_CURRENCIES } from '../quote-sql';
 import { BulkQuoteError, saveBulkQuotes } from '../bulk-quotes';
 import { lockSupplierQuoteFields, supplierQuoteBlock } from '../quote-deadline';
+import { InvoiceError, lockedQuotes, releaseDraftLines } from '../invoices';
+import { Queryable, notifySupplier } from '../supplier-notify';
 
 const router = Router();
 
 const VALID_STATUSES = ['requested', 'received', 'selected'];
+
+const LOCK_SUFFIX = 'önce faturanın iptal edilmesi gerekir.';
+
+/** Teklif satırını kilitler ve faturada (gönderilmiş/kabul/ret) ise 409 fırlatır. `db` işlem istemcisi olmalıdır. */
+export async function assertQuoteMutable(db: Queryable, quoteId: number): Promise<void> {
+  await db.query('SELECT id FROM quotes WHERE id = $1 FOR UPDATE', [quoteId]);
+  const locked = await lockedQuotes(db, [quoteId]);
+  const no = locked.get(quoteId);
+  if (no) throw new InvoiceError(`Bu teklif ${no} numaralı faturada; ${LOCK_SUFFIX}`, 409);
+}
+
+async function inTx<T>(fn: (c: import('pg').PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+function sendInvoiceError(res: Response, e: unknown): Response {
+  if (e instanceof InvoiceError) return res.status(e.status).json({ error: e.message });
+  throw e;
+}
+
+/** Teklifi seçer; aynı malzemedeki önceki seçili teklifi düşürür ve satıcılara bildirim gönderir. */
+export async function selectQuote(
+  db: Queryable,
+  quoteId: number
+): Promise<{ selected_id: number; unselected_id: number | null }> {
+  const { rows } = await db.query(
+    `SELECT q.id, q.status, q.price, q.currency, q.supplier_id, q.material_id, m.name AS material_name
+     FROM quotes q JOIN materials m ON m.id = q.material_id WHERE q.id = $1`,
+    [quoteId]
+  );
+  if (rows.length === 0) throw new InvoiceError('Teklif bulunamadı.', 404);
+  const target = rows[0];
+  const locks = await db.query(
+    `SELECT id, supplier_id FROM quotes
+     WHERE material_id = $1 AND (id = $2 OR status = 'selected') ORDER BY id FOR UPDATE`,
+    [target.material_id, quoteId]
+  );
+  const previous = locks.rows.find((r) => Number(r.id) !== quoteId) ?? null;
+  if (previous) {
+    const no = (await lockedQuotes(db, [Number(previous.id)])).get(Number(previous.id));
+    if (no) throw new InvoiceError(`Bu teklif ${no} numaralı faturada; ${LOCK_SUFFIX}`, 409);
+  }
+  await db.query(`UPDATE quotes SET status = 'selected', updated_at = now() WHERE id = $1`, [quoteId]);
+  await db.query(
+    `UPDATE quotes SET status = 'received', updated_at = now()
+     WHERE material_id = $1 AND id != $2 AND status = 'selected'`,
+    [target.material_id, quoteId]
+  );
+  await notifySupplier(db, Number(target.supplier_id), {
+    kind: 'quote_selected',
+    key: `quote_selected:${quoteId}`,
+    title: `"${target.material_name}" teklifiniz seçildi`,
+    body: `${Number(target.price)} ${target.currency}`,
+    link: '/tekliflerim',
+  });
+  if (previous) {
+    await notifySupplier(db, Number(previous.supplier_id), {
+      kind: 'quote_unselected',
+      key: `quote_selected:${previous.id}`,
+      severity: 'warning',
+      title: `"${target.material_name}" teklifinizin seçimi kaldırıldı`,
+      link: '/tekliflerim',
+    });
+  }
+  return { selected_id: quoteId, unselected_id: previous ? Number(previous.id) : null };
+}
+
+/** Seçimi kaldırır; seçili olan teklifin satıcısına bildirim gönderir. */
+export async function unselectQuote(db: Queryable, quoteId: number): Promise<void> {
+  const { rows } = await db.query(
+    `SELECT q.status, q.supplier_id, m.name AS material_name
+     FROM quotes q JOIN materials m ON m.id = q.material_id WHERE q.id = $1`,
+    [quoteId]
+  );
+  if (rows.length === 0) throw new InvoiceError('Teklif bulunamadı.', 404);
+  await assertQuoteMutable(db, quoteId);
+  await db.query(`UPDATE quotes SET status = 'received', updated_at = now() WHERE id = $1`, [quoteId]);
+  if (rows[0].status === 'selected') {
+    await notifySupplier(db, Number(rows[0].supplier_id), {
+      kind: 'quote_unselected',
+      key: `quote_selected:${quoteId}`,
+      severity: 'warning',
+      title: `"${rows[0].material_name}" teklifinizin seçimi kaldırıldı`,
+      link: '/tekliflerim',
+    });
+  }
+}
 
 // Teklif listesi:
 //  - owner: tüm teklifler (karşılaştırma için)
@@ -141,12 +241,19 @@ router.put('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: Au
   const err = await validate(q);
   if (err) return res.status(400).json({ error: err });
 
-  await pool.query(
-    `UPDATE quotes SET material_id=$1, supplier_id=$2, price=$3, currency=$4, delivery_days=$5,
-            validity_date=$6, status=$7, notes=$8, updated_at = now()
-     WHERE id=$9`,
-    [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date, q.status, q.notes, id]
-  );
+  try {
+    await inTx(async (c) => {
+      await assertQuoteMutable(c, id);
+      await c.query(
+        `UPDATE quotes SET material_id=$1, supplier_id=$2, price=$3, currency=$4, delivery_days=$5,
+                validity_date=$6, status=$7, notes=$8, updated_at = now()
+         WHERE id=$9`,
+        [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date, q.status, q.notes, id]
+      );
+    });
+  } catch (e) {
+    return sendInvoiceError(res, e);
+  }
   const updated = await pool.query(QUOTE_SELECT + ' WHERE q.id = $1', [id]);
   res.json(updated.rows[0]);
 });
@@ -168,45 +275,38 @@ router.delete('/:id', requireAuth, requireRole('owner', 'supplier'), async (req:
     if (block) return res.status(400).json({ error: block });
   }
 
-  const r = await pool.query('DELETE FROM quotes WHERE id = $1', [id]);
-  if (r.rowCount === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });
+  try {
+    const removed = await inTx(async (c) => {
+      await assertQuoteMutable(c, id);
+      await releaseDraftLines(c, [id]);
+      const r = await c.query('DELETE FROM quotes WHERE id = $1', [id]);
+      return r.rowCount ?? 0;
+    });
+    if (removed === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });
+  } catch (e) {
+    return sendInvoiceError(res, e);
+  }
   res.status(204).end();
 });
 
 // Teklifi "seçili" yap (yalnızca owner) — aynı malzemenin diğer seçili teklifleri geri alınır
 router.post('/:id/select', requireAuth, requireRole('owner'), async (req: Request, res: Response) => {
-  const id = Number(req.params.id);
-  const quote = await pool.query('SELECT * FROM quotes WHERE id = $1', [id]);
-  if (quote.rowCount === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });
-
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query(`UPDATE quotes SET status = 'selected', updated_at = now() WHERE id = $1`, [id]);
-    await client.query(
-      `UPDATE quotes SET status = 'received', updated_at = now()
-       WHERE material_id = $1 AND id != $2 AND status = 'selected'`,
-      [quote.rows[0].material_id, id]
-    );
-    await client.query('COMMIT');
+    const r = await inTx((c) => selectQuote(c, Number(req.params.id)));
+    res.json({ ok: true, selected_id: r.selected_id });
   } catch (e) {
-    await client.query('ROLLBACK');
-    throw e;
-  } finally {
-    client.release();
+    return sendInvoiceError(res, e);
   }
-  res.json({ ok: true, selected_id: id });
 });
 
 // "Seçimi kaldır" (yalnızca owner)
 router.post('/:id/unselect', requireAuth, requireRole('owner'), async (req: Request, res: Response) => {
-  const id = Number(req.params.id);
-  const r = await pool.query(
-    `UPDATE quotes SET status = 'received', updated_at = now() WHERE id = $1`,
-    [id]
-  );
-  if (r.rowCount === 0) return res.status(404).json({ error: 'Teklif bulunamadı.' });
-  res.json({ ok: true });
+  try {
+    await inTx((c) => unselectQuote(c, Number(req.params.id)));
+    res.json({ ok: true });
+  } catch (e) {
+    return sendInvoiceError(res, e);
+  }
 });
 
 export default router;

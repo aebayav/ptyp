@@ -19,7 +19,7 @@ async function upsert(db: Queryable, supplierId: number | null, key: string, n: 
     `INSERT INTO notifications (dedupe_key, kind, severity, supplier_id, title, body, link, source)
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'event')
      ON CONFLICT (dedupe_key) DO UPDATE
-       SET title = EXCLUDED.title, body = EXCLUDED.body, link = EXCLUDED.link,
+       SET kind = EXCLUDED.kind, title = EXCLUDED.title, body = EXCLUDED.body, link = EXCLUDED.link,
            severity = EXCLUDED.severity, supplier_id = EXCLUDED.supplier_id,
            created_at = now(), updated_at = now(), resolved_at = NULL
      RETURNING id, (xmax = 0) AS inserted`,

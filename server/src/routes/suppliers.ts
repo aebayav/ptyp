@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { requireAuth, requireRole, AuthedRequest } from '../auth';
+import { Queryable } from '../supplier-notify';
+import { InvoiceError } from '../invoices';
 
 const router = Router();
 
@@ -17,6 +19,23 @@ export const SUPPLIER_SELF_COLUMNS = 'id, name, contact_name, phone, email, addr
 export async function getSupplierSelf(q: { query: (sql: string, p?: any[]) => Promise<{ rows: any[] }> }, sid: number) {
   const { rows } = await q.query(`SELECT ${SUPPLIER_SELF_COLUMNS} FROM suppliers WHERE id = $1`, [sid]);
   return rows[0] ?? null;
+}
+
+/** Satıcının taslak dışında faturası (iptaller dahil) varsa 409 fırlatır; teklifleri kilitler. `db` işlem istemcisi olmalıdır. */
+export async function assertSupplierDeletable(db: Queryable, supplierId: number): Promise<void> {
+  await db.query('SELECT id FROM quotes WHERE supplier_id = $1 ORDER BY id FOR UPDATE', [supplierId]);
+  const { rows } = await db.query(
+    `SELECT invoice_no FROM invoices WHERE supplier_id = $1 AND status <> 'draft' ORDER BY id LIMIT 1`,
+    [supplierId]
+  );
+  if (rows.length) throw new InvoiceError('Bu satıcının faturaları var; geçmiş korunması için silinemez.', 409);
+}
+
+/** Taslak faturaları siler, ardından satıcıyı (ve cascade ile tekliflerini) siler. Silinen satır sayısını döner. */
+export async function deleteSupplierCascade(db: Queryable, supplierId: number): Promise<number> {
+  await db.query(`DELETE FROM invoices WHERE supplier_id = $1 AND status = 'draft'`, [supplierId]);
+  const r = await db.query('DELETE FROM suppliers WHERE id = $1', [supplierId]);
+  return r.rowCount ?? 0;
 }
 
 const NO_SUPPLIER = 'Hesabınız bir satıcı firmasına bağlı değil. Yöneticinizle iletişime geçin.';
@@ -119,8 +138,20 @@ router.put('/:id', async (req: Request, res: Response) => {
 // Satıcı sil (teklifleri de silinir)
 router.delete('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
-  const r = await pool.query('DELETE FROM suppliers WHERE id = $1', [id]);
-  if (r.rowCount === 0) return res.status(404).json({ error: 'Satıcı bulunamadı.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await assertSupplierDeletable(client, id);
+    const removed = await deleteSupplierCascade(client, id);
+    await client.query('COMMIT');
+    if (removed === 0) return res.status(404).json({ error: 'Satıcı bulunamadı.' });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    if (e instanceof InvoiceError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  } finally {
+    client.release();
+  }
   res.status(204).end();
 });
 
