@@ -268,4 +268,17 @@ describe.skipIf(!enabled)('satıcı faturası (PostgreSQL)', () => {
     const raw = await db.pool.query('SELECT quote_id FROM invoice_lines WHERE invoice_id = $1 ORDER BY id', [d.id]);
     expect(raw.rows.map((r) => r.quote_id)).toEqual([qa, qb]);
   });
+  it('başka satıcının ya da olmayan teklif malzeme adını sızdırmaz', async () => {
+    const qb = await selQuote(B, 1, 10);
+    const e1 = await fail(inv.createDraft(A, uid, input([qb])));
+    expect(e1.status).toBe(400);
+    expect(e1.message).toBe(`#${qb} faturalanabilir bir teklif değil.`);
+    const e2 = await fail(inv.createDraft(A, uid, input([999999999])));
+    expect(e2.message).toBe('#999999999 faturalanabilir bir teklif değil.');
+    const own = await selQuote(A, 1, 10);
+    await db.pool.query(`UPDATE quotes SET status = 'received' WHERE id = $1`, [own]);
+    const name = (await db.pool.query('SELECT m.name FROM quotes q JOIN materials m ON m.id = q.material_id WHERE q.id = $1', [own])).rows[0].name;
+    const e3 = await fail(inv.createDraft(A, uid, input([own])));
+    expect(e3.message).toBe(`"${name}" faturalanabilir bir teklif değil.`);
+  });
 });

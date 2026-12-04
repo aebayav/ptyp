@@ -142,8 +142,9 @@ async function checkQuotes(db: Queryable, supplierId: number, ids: number[]): Pr
   const byId = new Map<number, any>(rows.map((r: any) => [Number(r.id), r]));
   for (const id of ids) {
     const q = byId.get(id);
-    if (!q || Number(q.supplier_id) !== supplierId || q.status !== 'selected')
-      throw new InvoiceError(`"${q ? q.name : `#${id}`}" faturalanabilir bir teklif değil.`);
+    // Başka satıcının ya da olmayan teklif: malzeme adı sızdırılmaz
+    if (!q || Number(q.supplier_id) !== supplierId) throw new InvoiceError(`#${id} faturalanabilir bir teklif değil.`);
+    if (q.status !== 'selected') throw new InvoiceError(`"${q.name}" faturalanabilir bir teklif değil.`);
   }
   const currency = byId.get(ids[0]).currency as string;
   if (ids.some((id) => byId.get(id).currency !== currency))
