@@ -35,6 +35,7 @@ import weatherRouter from './routes/weather';
 import ledgerAnchorsRouter from './routes/ledger-anchors';
 import subcontractorsRouter from './routes/subcontractors';
 import costsRouter from './routes/costs';
+import invoicesRouter from './routes/invoices';
 import inspectionRouter from './routes/inspection';
 import assistantRouter from './routes/assistant';
 import gesResRouter from './routes/ges-res';
@@ -89,6 +90,7 @@ app.use('/api/ges-res', gesResRouter);
 app.use('/api/fleet', fleetRouter);
 app.use('/api/personnel', personnelRouter);
 app.use('/api/reports/executive', executiveReportRouter);
+app.use('/api/invoices', invoicesRouter);
 app.use('/api', overviewRouter);
 
 // ---------- İstemci (build edilmiş SPA) ----------

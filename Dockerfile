@@ -25,6 +25,7 @@ COPY server/package.json server/package-lock.json ./server/
 RUN npm --prefix server ci --omit=dev --no-audit --no-fund
 
 COPY --from=builder /app/server/dist ./server/dist
+COPY server/assets ./server/assets
 COPY --from=builder /app/client/dist ./client/dist
 
 RUN mkdir -p /app/server/uploads
