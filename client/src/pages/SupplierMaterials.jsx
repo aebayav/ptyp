@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import { fmtMoney } from '../utils';
+import { fmtMoney, deadlineInfo } from '../utils';
 import Modal from '../components/Modal';
 import SupplierQuoteForm from '../components/SupplierQuoteForm';
+import BulkQuoteModal from '../components/BulkQuoteModal';
 
 // Satıcı görünümü: yalnızca açık (open) malzemeler, yalnızca kendi teklifleri
 export default function SupplierMaterials() {
@@ -13,6 +14,8 @@ export default function SupplierMaterials() {
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null); // { material, quote? }
   const [notice, setNotice] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   async function load() {
     try {
@@ -41,6 +44,36 @@ export default function SupplierMaterials() {
         m.category.toLowerCase().includes(q)
     );
   }, [materials, search]);
+
+  const isPassed = (m) => m.deadline_passed === true;
+  const selectable = filtered.filter((m) => !isPassed(m));
+  const allSelected = selectable.length > 0 && selectable.every((m) => selected.has(m.id));
+  const selectedMaterials = materials.filter((m) => selected.has(m.id) && !isPassed(m));
+
+  function toggleOne(id) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allSelected) selectable.forEach((m) => next.delete(m.id));
+      else selectable.forEach((m) => next.add(m.id));
+      return next;
+    });
+  }
+
+  async function bulkSaved(count) {
+    setBulkOpen(false);
+    setSelected(new Set());
+    setNotice(`${count} teklif gönderildi.`);
+    await load();
+  }
 
   const quoteFor = (id) => myQuotes.find((q) => q.material_id === id);
 
@@ -85,6 +118,14 @@ export default function SupplierMaterials() {
         <span className="muted" style={{ alignSelf: 'center', fontSize: 12.5 }}>
           {filtered.length} açık malzeme
         </span>
+        <button
+          type="button"
+          className="btn btn-accent"
+          disabled={selectedMaterials.length === 0}
+          onClick={() => setBulkOpen(true)}
+        >
+          Seçilenlere teklif ver ({selectedMaterials.length})
+        </button>
       </div>
 
       {loading ? (
@@ -98,19 +139,42 @@ export default function SupplierMaterials() {
           <table>
             <thead>
               <tr>
+                <th style={{ width: 32 }}>
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    disabled={selectable.length === 0}
+                    onChange={toggleAll}
+                    aria-label="Tümünü seç"
+                    title="Tümünü seç"
+                  />
+                </th>
                 <th>Kod</th>
                 <th>Malzeme</th>
                 <th>Kategori</th>
                 <th className="num">Miktar</th>
                 <th>Durum</th>
+                <th>Son teklif</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((m) => {
                 const mine = quoteFor(m.id);
+                const passed = isPassed(m);
+                const dl = deadlineInfo(m.quote_deadline);
                 return (
                   <tr key={m.id}>
+                    <td>
+                      {!passed && (
+                        <input
+                          type="checkbox"
+                          checked={selected.has(m.id)}
+                          onChange={() => toggleOne(m.id)}
+                          aria-label={`${m.name} seç`}
+                        />
+                      )}
+                    </td>
                     <td className="muted">{m.code}</td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{m.name}</div>
@@ -119,16 +183,25 @@ export default function SupplierMaterials() {
                     <td>{m.category || <span className="muted">—</span>}</td>
                     <td className="num">{m.quantity} {m.unit}</td>
                     <td><span className="badge badge-blue">Teklif Toplanıyor</span></td>
+                    <td>
+                      {dl.level === 'none' ? (
+                        <span className="muted">{dl.text}</span>
+                      ) : (
+                        <span className={`badge ${dl.level === 'passed' ? 'badge-red' : dl.level === 'soon' ? 'badge-amber' : 'badge-gray'}`}>
+                          {dl.text}
+                        </span>
+                      )}
+                    </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {mine ? (
                         <>
                           <span className="badge badge-green">Teklifiniz: {fmtMoney(mine.price, mine.currency)}</span>{' '}
-                          <button className="btn btn-sm" onClick={() => setModal({ material: m, quote: mine })}>
+                          <button className="btn btn-sm" disabled={passed} onClick={() => setModal({ material: m, quote: mine })}>
                             Güncelle
                           </button>
                         </>
                       ) : (
-                        <button className="btn btn-sm btn-accent" onClick={() => setModal({ material: m })}>
+                        <button className="btn btn-sm btn-accent" disabled={passed} onClick={() => setModal({ material: m })}>
                           Teklif Ver
                         </button>
                       )}
@@ -139,6 +212,15 @@ export default function SupplierMaterials() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkQuoteModal
+          materials={selectedMaterials}
+          myQuotes={myQuotes}
+          onCancel={() => setBulkOpen(false)}
+          onSaved={bulkSaved}
+        />
       )}
 
       {modal && (

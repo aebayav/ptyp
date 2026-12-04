@@ -91,7 +91,15 @@ export default function SupplierQuotes() {
                   <td className="num" style={{ fontWeight: 700 }}>{fmtMoney(q.price, q.currency)}</td>
                   <td className="num">{q.delivery_days != null ? `${q.delivery_days} gün` : '—'}</td>
                   <td className="muted">{fmtDate(q.validity_date)}</td>
-                  <td><StatusBadge meta={QUOTE_STATUS[q.status]} /></td>
+                  <td>
+                    <StatusBadge meta={QUOTE_STATUS[q.status]} />
+                    {q.invoice_no && (
+                      <>
+                        {' '}
+                        <span className="badge badge-blue">Faturalandı: {q.invoice_no}</span>
+                      </>
+                    )}
+                  </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {q.status === 'selected' ? (
                       <span className="muted" title="Seçilmiş teklif değiştirilemez">Kazandınız — kilitli</span>

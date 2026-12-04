@@ -59,6 +59,8 @@ import WorkTracking from './pages/WorkTracking';
 import Login from './pages/Login';
 import SupplierMaterials from './pages/SupplierMaterials';
 import SupplierQuotes from './pages/SupplierQuotes';
+import SupplierInvoices from './pages/SupplierInvoices';
+import SupplierProfile from './pages/SupplierProfile';
 import QuoteUpload from './pages/QuoteUpload';
 import ProgressPayments from './pages/ProgressPayments';
 import DailyReports from './pages/DailyReports';
@@ -236,6 +238,8 @@ const SUPPLIER_GROUPS = [
     items: [
       { to: '/malzemeler', label: 'Açık malzemeler', icon: Package },
       { to: '/tekliflerim', label: 'Tekliflerim', icon: FileText },
+      { to: '/faturalarim', label: 'Faturalarım', icon: Receipt },
+      { to: '/firma-bilgilerim', label: 'Firma bilgilerim', icon: Building2 },
     ],
   },
 ];
@@ -387,6 +391,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
   const isField = user.role === 'field';
   const isSub = user.role === 'subcontractor';
   const isInspector = user.role === 'inspector';
+  const isSupplier = !isOwner && !isField && !isSub && !isInspector;
   const [workspace, setWorkspace] = useWorkspace();
   const { options: sectorOptions } = useSectorOptions();
   const hasEnhSectors = sectorOptions.some((o) => o.id === 'enh' || o.id === 'edas' || o.id === 'tm');
@@ -533,7 +538,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
           <span>{roleLabel}</span>
         </Link>
         <div className="mobile-topbar-actions">
-          {(isOwner || isField) && <NotificationBell canRefresh={isOwner} />}
+          {(isOwner || isField || isSupplier) && <NotificationBell canRefresh={isOwner} />}
           <button
             type="button"
             className="topbar-icon-btn"
@@ -628,7 +633,7 @@ function AppSidebar({ menuOpen, setMenuOpen, installPrompt, onInstallApp }) {
               </>
             )}
           </button>
-          {(isOwner || isField) && (
+          {(isOwner || isField || isSupplier) && (
             <div className="sidebar-notif-wrap">
               <NotificationBell className="sidebar-cmd-btn" showLabel={!collapsed} canRefresh={isOwner} />
             </div>
@@ -990,6 +995,8 @@ function Shell() {
               <Route path="/" element={<Navigate to="/malzemeler" replace />} />
               <Route path="/malzemeler" element={<SupplierMaterials />} />
               <Route path="/tekliflerim" element={<SupplierQuotes />} />
+              <Route path="/faturalarim" element={<SupplierInvoices />} />
+              <Route path="/firma-bilgilerim" element={<SupplierProfile />} />
               <Route path="*" element={<Navigate to="/malzemeler" replace />} />
             </>
           )}

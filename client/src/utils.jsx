@@ -33,6 +33,35 @@ export const QUOTE_STATUS = {
   selected: { label: 'Seçildi', cls: 'badge-green' },
 };
 
+export const INVOICE_STATUS = {
+  draft: { label: 'Taslak', cls: 'badge-gray' },
+  submitted: { label: 'Gönderildi', cls: 'badge-blue' },
+  accepted: { label: 'Kabul edildi', cls: 'badge-green' },
+  rejected: { label: 'Reddedildi', cls: 'badge-red' },
+  cancelled: { label: 'İptal', cls: 'badge-gray' },
+};
+
+export const VAT_RATES = [0, 1, 10, 20];
+
+const TR_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+// Son teklif tarihi metni (tarayıcının yerel saatine göre; sunucu Europe/Istanbul kullanır)
+export function deadlineInfo(iso, now = new Date()) {
+  if (!iso) return { text: 'Süre sınırı yok', level: 'none' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { text: 'Süre sınırı yok', level: 'none' };
+  const ms = d.getTime() - now.getTime();
+  if (ms <= 0) return { text: 'Süre doldu', level: 'passed' };
+  const pad = (n) => String(n).padStart(2, '0');
+  const when = `${d.getDate()} ${TR_MONTHS[d.getMonth()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const hours = Math.floor(ms / 3600000);
+  if (hours < 24) {
+    const left = hours >= 1 ? `${hours} saat` : `${Math.max(1, Math.ceil(ms / 60000))} dk`;
+    return { text: `Son gün: ${when} · ${left} kaldı`, level: 'soon' };
+  }
+  return { text: `Son gün: ${when} · ${Math.floor(hours / 24)} gün kaldı`, level: 'ok' };
+}
+
 export function fmtMoney(value, currency = 'TRY') {
   if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) return '—';
   try {

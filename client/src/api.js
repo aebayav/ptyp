@@ -86,11 +86,12 @@ function handleUnauthorized(status) {
   }
 }
 
-async function readError(res, fallback) {
+async function readError(res, fallback, out) {
   let msg = fallback;
   try {
     const data = await res.json();
     if (data && data.error) msg = data.error;
+    if (out) out.data = data;
   } catch {
     /* yanıt JSON değilse varsayılan mesaj kalır */
   }
@@ -147,8 +148,10 @@ async function request(path, options = {}) {
     throw netErr;
   }
   if (!res.ok) {
-    const err = new Error(await readError(res, `İstek başarısız oldu (HTTP ${res.status}).`));
+    const body = {};
+    const err = new Error(await readError(res, `İstek başarısız oldu (HTTP ${res.status}).`, body));
     err.status = res.status;
+    err.data = body.data;
     throw err;
   }
   if (res.status === 204) return null;
