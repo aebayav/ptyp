@@ -10,6 +10,7 @@ import usersRouter from './routes/users';
 import quoteUploadRouter from './routes/quote-upload';
 import materialsRouter from './routes/materials';
 import suppliersRouter from './routes/suppliers';
+import companyProfileRouter from './routes/company-profile';
 import quotesRouter from './routes/quotes';
 import workgroupsRouter from './routes/workgroups';
 import tasksRouter from './routes/tasks';
@@ -58,6 +59,7 @@ app.use('/api/public', publicLimiter, quoteUploadRouter); // satıcı teklif dos
 app.use('/api/users', usersRouter);
 app.use('/api/materials', materialsRouter);
 app.use('/api/suppliers', suppliersRouter);
+app.use('/api/company-profile', companyProfileRouter);
 app.use('/api/quotes', quotesRouter);
 app.use('/api/workgroups', workgroupsRouter);
 app.use('/api/tasks', tasksRouter);

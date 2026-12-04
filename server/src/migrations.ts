@@ -1212,6 +1212,78 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 26,
+    name: 'supplier_portal',
+    async up(c) {
+      await c.query(`
+        ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS tax_office TEXT NOT NULL DEFAULT '';
+        ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS tax_number TEXT NOT NULL DEFAULT '';
+        ALTER TABLE materials ADD COLUMN IF NOT EXISTS quote_deadline TIMESTAMPTZ;
+        ALTER TABLE notifications ADD COLUMN IF NOT EXISTS supplier_id INTEGER REFERENCES suppliers(id) ON DELETE CASCADE;
+        ALTER TABLE notifications ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'rule';
+        CREATE INDEX IF NOT EXISTS idx_notifications_supplier ON notifications(supplier_id) WHERE supplier_id IS NOT NULL;
+
+        CREATE TABLE IF NOT EXISTS company_profile (
+          id         INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+          name       TEXT NOT NULL DEFAULT '',
+          tax_office TEXT NOT NULL DEFAULT '',
+          tax_number TEXT NOT NULL DEFAULT '',
+          address    TEXT NOT NULL DEFAULT '',
+          phone      TEXT NOT NULL DEFAULT '',
+          email      TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE IF NOT EXISTS invoices (
+          id                 SERIAL PRIMARY KEY,
+          supplier_id        INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+          invoice_no         TEXT NOT NULL,
+          invoice_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+          currency           TEXT NOT NULL DEFAULT 'TRY',
+          vat_rate           NUMERIC(5,2) NOT NULL DEFAULT 20,
+          subtotal           NUMERIC(16,2) NOT NULL DEFAULT 0,
+          vat_amount         NUMERIC(16,2) NOT NULL DEFAULT 0,
+          total              NUMERIC(16,2) NOT NULL DEFAULT 0,
+          status             TEXT NOT NULL DEFAULT 'draft'
+                             CHECK (status IN ('draft','submitted','accepted','rejected','cancelled')),
+          seller_name        TEXT NOT NULL DEFAULT '',
+          seller_tax_office  TEXT NOT NULL DEFAULT '',
+          seller_tax_number  TEXT NOT NULL DEFAULT '',
+          seller_address     TEXT NOT NULL DEFAULT '',
+          buyer_name         TEXT NOT NULL DEFAULT '',
+          buyer_tax_office   TEXT NOT NULL DEFAULT '',
+          buyer_tax_number   TEXT NOT NULL DEFAULT '',
+          buyer_address      TEXT NOT NULL DEFAULT '',
+          notes              TEXT NOT NULL DEFAULT '',
+          reject_reason      TEXT NOT NULL DEFAULT '',
+          created_by         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          decided_by         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          submitted_at       TIMESTAMPTZ,
+          decided_at         TIMESTAMPTZ,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_supplier_no ON invoices(supplier_id, invoice_no) WHERE status <> 'cancelled';
+        CREATE INDEX IF NOT EXISTS idx_invoices_supplier_status ON invoices(supplier_id, status);
+
+        CREATE TABLE IF NOT EXISTS invoice_lines (
+          id            SERIAL PRIMARY KEY,
+          invoice_id    INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+          quote_id      INTEGER NOT NULL REFERENCES quotes(id) ON DELETE RESTRICT,
+          active        BOOLEAN NOT NULL DEFAULT true,
+          position      INTEGER NOT NULL DEFAULT 0,
+          material_code TEXT NOT NULL DEFAULT '',
+          material_name TEXT NOT NULL DEFAULT '',
+          unit          TEXT NOT NULL DEFAULT '',
+          quantity      NUMERIC(12,2) NOT NULL DEFAULT 0,
+          unit_price    NUMERIC(14,2) NOT NULL DEFAULT 0,
+          amount        NUMERIC(16,2) NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_invoice_lines_active_quote ON invoice_lines(quote_id) WHERE active;
+      `);
+    },
+  },
 ];
 
 /** Bekleyen migrasyonları sırayla uygular. */
