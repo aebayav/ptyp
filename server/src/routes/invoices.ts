@@ -112,6 +112,7 @@ router.get('/:id/pdf', requireRole('owner', 'supplier'), wrap(async (req, res) =
   const buf = await renderInvoicePdf(inv);
   const safe = inv.invoice_no.replace(/[^A-Za-z0-9._-]/g, '_');
   res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Disposition', `attachment; filename="fatura-${safe}.pdf"`);
   res.send(buf);
 }));
