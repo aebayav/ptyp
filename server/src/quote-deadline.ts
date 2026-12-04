@@ -35,3 +35,12 @@ export async function supplierQuoteBlock(db: Queryable, materialId: number): Pro
   if (rows[0].passed) return 'Bu malzeme için son teklif tarihi geçti.';
   return null;
 }
+
+/** Satıcı PUT'unda alanlar sabitlenir: teklif başka bir malzemeye taşınamaz, firma ve durum zorlanır. */
+export function lockSupplierQuoteFields<T extends { material_id: number; supplier_id: number; status: string }>(
+  q: T,
+  existing: { material_id: number },
+  supplierId: number
+): T {
+  return { ...q, material_id: existing.material_id, supplier_id: supplierId, status: 'received' };
+}

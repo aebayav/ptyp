@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
 import { toDateOrNull } from '../dates';
-import { supplierQuoteBlock } from '../quote-deadline';
+import { lockSupplierQuoteFields, supplierQuoteBlock } from '../quote-deadline';
 
 const router = Router();
 
@@ -110,14 +110,13 @@ router.put('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: Au
     if (block) return res.status(400).json({ error: block });
   }
 
-  const q = normalize(req.body || {});
+  let q = normalize(req.body || {});
   if (req.user!.role === 'supplier') {
     const sid = req.user!.supplier_id;
     if (!sid) {
       return res.status(403).json({ error: 'Hesabınız bir satıcı firmasına bağlı değil. Yöneticinizle iletişime geçin.' });
     }
-    q.supplier_id = sid;
-    q.status = 'received';
+    q = lockSupplierQuoteFields(q, existing.rows[0], sid);
   }
   const err = await validate(q);
   if (err) return res.status(400).json({ error: err });

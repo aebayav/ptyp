@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDeadline } from '../src/quote-deadline';
+import { lockSupplierQuoteFields, parseDeadline } from '../src/quote-deadline';
 
 describe('parseDeadline', () => {
   it('boş değerler null', () => {
@@ -18,5 +18,13 @@ describe('parseDeadline', () => {
     expect(() => parseDeadline('2026-02-30')).toThrow('Son teklif tarihi geçersiz.');
     expect(() => parseDeadline('10.12.2026')).toThrow('Son teklif tarihi geçersiz.');
     expect(() => parseDeadline('2026-12-10T25:00')).toThrow('Son teklif tarihi geçersiz.');
+  });
+});
+
+describe('lockSupplierQuoteFields', () => {
+  it('satıcı teklifi başka malzemeye taşıyamaz', () => {
+    const body = { material_id: 99, supplier_id: 7, status: 'selected', price: 5 };
+    const q = lockSupplierQuoteFields(body, { material_id: 3 }, 12);
+    expect(q).toEqual({ material_id: 3, supplier_id: 12, status: 'received', price: 5 });
   });
 });
