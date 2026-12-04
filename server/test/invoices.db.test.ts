@@ -220,4 +220,30 @@ describe.skipIf(!enabled)('satıcı faturası (PostgreSQL)', () => {
     const list = await inv.listInvoices({ supplierId: A, status: 'draft' });
     expect(list.find((r) => r.id === d.id)).toMatchObject({ total: '150.00', line_count: 1 });
   });
+  it('getInvoice gönderilmiş faturanın kalemlerini teklif fiyatı değişse de yenilemez (yarış dahil)', async () => {
+    const q = await selQuote(A, 2, 100);
+    const d = await inv.createDraft(A, uid, input([q]));
+    await db.pool.query('UPDATE quotes SET price = 200 WHERE id = $1', [q]);
+    // Başka bir işlem faturayı kilitleyip gönderilmiş yapar; getInvoice bu sırada çalışır.
+    const t = await db.pool.connect();
+    let pending: Promise<unknown> | undefined;
+    try {
+      await t.query('BEGIN');
+      await t.query('SELECT id FROM invoices WHERE id = $1 FOR UPDATE', [d.id]);
+      await t.query(`UPDATE invoices SET status = 'submitted', submitted_at = now() WHERE id = $1`, [d.id]);
+      pending = inv.getInvoice(d.id, A);
+      await new Promise((r) => setTimeout(r, 300));
+      await t.query('COMMIT');
+    } finally {
+      t.release();
+    }
+    const got = (await pending) as Awaited<ReturnType<typeof inv.getInvoice>>;
+    expect(got.status).toBe('submitted');
+    expect(got.lines[0].unit_price).toBe('100.00');
+    await db.pool.query('UPDATE quotes SET price = 300 WHERE id = $1', [q]);
+    const again = await inv.getInvoice(d.id, A);
+    expect(again.lines[0].unit_price).toBe('100.00');
+    const raw = await db.pool.query('SELECT unit_price::text AS p FROM invoice_lines WHERE invoice_id = $1', [d.id]);
+    expect(raw.rows[0].p).toBe('100.00');
+  });
 });

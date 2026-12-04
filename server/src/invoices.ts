@@ -213,8 +213,12 @@ async function lockInvoice(db: Queryable, id: number, supplierId?: number): Prom
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
+/**
+ * `db` işlem istemcisi olmalıdır: fatura satırı FOR UPDATE ile kilitlenir; taslak yenilemesi yalnızca
+ * kilit altında durum hâlâ 'draft' iken yapılır (eşzamanlı gönderim kalemleri değiştirmesin).
+ */
 async function loadInvoice(db: Queryable, id: number, supplierId?: number): Promise<InvoiceDetail> {
-  const head = await db.query('SELECT supplier_id, status FROM invoices WHERE id = $1', [id]);
+  const head = await db.query('SELECT supplier_id, status FROM invoices WHERE id = $1 FOR UPDATE', [id]);
   const h = head.rows[0];
   if (!h || (supplierId !== undefined && Number(h.supplier_id) !== supplierId)) throw new InvoiceError(NOT_FOUND, 404);
   const isDraft = h.status === 'draft';
@@ -305,7 +309,7 @@ export async function listInvoices(filter: { supplierId?: number; status?: Invoi
 }
 
 export async function getInvoice(id: number, supplierId?: number): Promise<InvoiceDetail> {
-  return loadInvoice(pool, id, supplierId);
+  return inTx((c) => loadInvoice(c, id, supplierId));
 }
 
 export async function createDraft(supplierId: number, userId: number, input: DraftInput): Promise<InvoiceDetail> {
