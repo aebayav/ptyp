@@ -359,6 +359,9 @@ export default function Quotes() {
                           <tr key={q.id} className={q.price === minPrice && materialQuotes.length > 1 ? 'best' : ''}>
                             <td>
                               <div style={{ fontWeight: 600 }}>{q.supplier_name}</div>
+                              {q.invoice_no && (
+                                <div><span className="badge badge-green">Faturalandı: {q.invoice_no}</span></div>
+                              )}
                               {q.notes && <div className="muted" style={{ fontSize: 11.5, maxWidth: 220 }}>{q.notes}</div>}
                             </td>
                             <td className="num" style={{ fontWeight: 700, fontSize: 14.5 }}>

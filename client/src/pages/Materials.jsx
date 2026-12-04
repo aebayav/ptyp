@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, apiDownload } from '../api';
-import { CATEGORY_SUGGESTIONS, MATERIAL_STATUS, UNITS, fmtMoney, StatusBadge } from '../utils';
+import { CATEGORY_SUGGESTIONS, MATERIAL_STATUS, UNITS, fmtMoney, deadlineInfo, StatusBadge } from '../utils';
 import Modal from '../components/Modal';
 
 const EMPTY_FORM = {
@@ -13,6 +13,7 @@ const EMPTY_FORM = {
   quantity: '1',
   target_price: '',
   status: 'open',
+  quote_deadline: '',
   notes: '',
 };
 
@@ -83,6 +84,7 @@ export default function Materials() {
       quantity: String(item.quantity ?? 1),
       target_price: item.target_price == null ? '' : String(item.target_price),
       status: item.status,
+      quote_deadline: item.quote_deadline_local || '',
       notes: item.notes,
     });
     setFormError(null);
@@ -187,6 +189,7 @@ export default function Materials() {
                 <th className="num">Miktar</th>
                 <th className="num">Hedef Fiyat</th>
                 <th className="num">Teklif</th>
+                <th>Son teklif</th>
                 <th>Durum</th>
                 <th></th>
               </tr>
@@ -214,6 +217,12 @@ export default function Materials() {
                     ) : (
                       <span className="badge badge-amber">Teklif yok</span>
                     )}
+                  </td>
+                  <td className="muted" style={{ fontSize: 12.5 }}>
+                    {(() => {
+                      const d = deadlineInfo(m.quote_deadline);
+                      return <span style={d.level === 'passed' ? { color: 'var(--red)' } : undefined}>{d.text}</span>;
+                    })()}
                   </td>
                   <td><StatusBadge meta={MATERIAL_STATUS[m.status]} /></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
@@ -288,6 +297,11 @@ export default function Materials() {
                 <label>Notlar</label>
                 <input value={form.notes} onChange={set('notes')} placeholder="Opsiyonel" />
               </div>
+            </div>
+            <div className="field">
+              <label>Son teklif tarihi</label>
+              <input type="datetime-local" value={form.quote_deadline} onChange={set('quote_deadline')} />
+              <div className="form-hint">Boş bırakılabilir (süre sınırı yok)</div>
             </div>
             <div className="field">
               <label>Teknik Özellik</label>

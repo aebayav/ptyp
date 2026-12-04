@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { fmtMoney, fmtNum, fmtDate, today, VAT_RATES, INVOICE_STATUS, StatusBadge } from '../utils';
+import { fmtMoney, fmtNum, today, VAT_RATES } from '../utils';
 import Modal from './Modal';
+import InvoiceView, { Totals } from './InvoiceView';
 
 // Taslak fatura oluşturma/düzenleme; taslak dışındaki faturalar salt okunur görüntülenir.
 // invalidLines: gönderim reddinden gelen [{ quote_id, material_name, reason }] (isteğe bağlı)
@@ -91,45 +92,11 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
       {error && <div className="form-error">{error}</div>}
 
       {readOnly ? (
-        <div>
-          <div style={{ marginBottom: 8 }}>
-            <StatusBadge meta={INVOICE_STATUS[invoice.status]} />{' '}
-            <span className="muted">{fmtDate(invoice.invoice_date)}</span>
-          </div>
-          {invoice.status === 'rejected' && invoice.reject_reason && (
-            <div className="form-error">Ret gerekçesi: {invoice.reject_reason}</div>
-          )}
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Malzeme</th>
-                  <th className="num">Miktar</th>
-                  <th className="num">Birim fiyat</th>
-                  <th className="num">Tutar</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoice.lines.map((l) => (
-                  <tr key={l.quote_id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{l.material_name}</div>
-                      <div className="muted" style={{ fontSize: 11.5 }}>{l.material_code}</div>
-                    </td>
-                    <td className="num">{fmtNum(l.quantity)} {l.unit}</td>
-                    <td className="num">{fmtMoney(l.unit_price, currency)}</td>
-                    <td className="num">{fmtMoney(l.amount, currency)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {invoice.notes && <p className="muted">Not: {invoice.notes}</p>}
-          <Totals subtotal={subtotal} vat={vat} total={total} vatRate={invoice.vat_rate} currency={currency} />
+        <InvoiceView invoice={invoice}>
           <div className="modal-actions">
             <button type="button" className="btn" onClick={onCancel}>Kapat</button>
           </div>
-        </div>
+        </InvoiceView>
       ) : (
         <form onSubmit={submit}>
           <div className="form-row">
@@ -224,15 +191,5 @@ export default function InvoiceEditor({ invoice, invalidLines, onCancel, onSaved
         </form>
       )}
     </Modal>
-  );
-}
-
-function Totals({ subtotal, vat, total, vatRate, currency }) {
-  return (
-    <div style={{ textAlign: 'right', marginTop: 8 }}>
-      <div>Ara toplam: {fmtMoney(subtotal, currency)}</div>
-      <div>KDV (%{Number(vatRate)}): {fmtMoney(vat, currency)}</div>
-      <div style={{ fontWeight: 700 }}>Toplam: {fmtMoney(total, currency)}</div>
-    </div>
   );
 }

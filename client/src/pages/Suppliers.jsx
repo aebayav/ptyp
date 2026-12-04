@@ -8,6 +8,8 @@ const EMPTY_FORM = {
   phone: '',
   email: '',
   address: '',
+  tax_office: '',
+  tax_number: '',
   notes: '',
 };
 
@@ -61,6 +63,8 @@ export default function Suppliers() {
       phone: item.phone,
       email: item.email,
       address: item.address,
+      tax_office: item.tax_office || '',
+      tax_number: item.tax_number || '',
       notes: item.notes,
     });
     setFormError(null);
@@ -160,6 +164,7 @@ export default function Suppliers() {
                 <tr key={s.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{s.name}</div>
+                    {s.tax_number && <div className="muted" style={{ fontSize: 11.5 }}>VKN {s.tax_number}</div>}
                     {s.address && <div className="muted" style={{ fontSize: 11.5, maxWidth: 240 }}>{s.address}</div>}
                   </td>
                   <td>{s.contact_name || <span className="muted">—</span>}</td>
@@ -206,6 +211,16 @@ export default function Suppliers() {
               <div className="field">
                 <label>Adres</label>
                 <input value={form.address} onChange={set('address')} placeholder="Opsiyonel" />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label>Vergi dairesi</label>
+                <input value={form.tax_office} onChange={set('tax_office')} placeholder="Opsiyonel" />
+              </div>
+              <div className="field">
+                <label>Vergi no</label>
+                <input value={form.tax_number} onChange={set('tax_number')} placeholder="Opsiyonel" />
               </div>
             </div>
             <div className="field">

@@ -59,6 +59,7 @@ import WorkTracking from './pages/WorkTracking';
 import Login from './pages/Login';
 import SupplierMaterials from './pages/SupplierMaterials';
 import SupplierQuotes from './pages/SupplierQuotes';
+import Invoices from './pages/Invoices';
 import SupplierInvoices from './pages/SupplierInvoices';
 import SupplierProfile from './pages/SupplierProfile';
 import QuoteUpload from './pages/QuoteUpload';
@@ -134,6 +135,7 @@ const OWNER_GROUPS = [
       { to: '/depo', label: 'Depo ve stok', icon: Warehouse },
       { to: '/saticilar', label: 'Satıcılar', icon: Building2 },
       { to: '/teklifler', label: 'Teklif karşılaştırma', icon: FileSpreadsheet },
+      { to: '/faturalar', label: 'Faturalar', icon: Receipt },
     ],
   },
   {
@@ -207,6 +209,7 @@ const GES_RES_OWNER_GROUPS = [
       { to: '/depo', label: 'Depo ve stok', icon: Warehouse },
       { to: '/saticilar', label: 'Satıcılar', icon: Building2 },
       { to: '/teklifler', label: 'Teklif karşılaştırma', icon: FileSpreadsheet },
+      { to: '/faturalar', label: 'Faturalar', icon: Receipt },
       { to: '/dokumanlar', label: 'Dokümanlar', icon: FolderOpen },
       { to: '/yonetici-raporu', label: 'Yönetici raporu', icon: FileBarChart2 },
       { to: '/asistan', label: 'Asistan', icon: Sparkles },
@@ -938,6 +941,7 @@ function Shell() {
               <Route path="/malzemeler" element={<Materials />} />
               <Route path="/saticilar" element={<Suppliers />} />
               <Route path="/teklifler" element={<Quotes />} />
+              <Route path="/faturalar" element={<Invoices />} />
               <Route path="/is-takibi" element={<WorkTracking />} />
               <Route path="/guzergah" element={<Navigate to="/is-takibi" replace />} />
               <Route path="/kamulastirma" element={<Kamulastirma />} />
