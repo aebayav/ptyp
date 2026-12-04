@@ -75,9 +75,10 @@ export async function selectQuote(
      WHERE material_id = $1 AND (id = $2 OR status = 'selected') ORDER BY id FOR UPDATE`,
     [target.material_id, quoteId]
   );
-  const previous = locks.rows.find((r) => Number(r.id) !== quoteId) ?? null;
-  if (previous) {
-    const no = (await lockedQuotes(db, [Number(previous.id)])).get(Number(previous.id));
+  const previous = locks.rows.filter((r) => Number(r.id) !== quoteId);
+  if (previous.length) {
+    const locked = await lockedQuotes(db, previous.map((r) => Number(r.id)));
+    const no = [...locked.values()][0];
     if (no) throw new InvoiceError(`Bu teklif ${no} numaralı faturada; ${LOCK_SUFFIX}`, 409);
   }
   await db.query(`UPDATE quotes SET status = 'selected', updated_at = now() WHERE id = $1`, [quoteId]);
@@ -93,16 +94,16 @@ export async function selectQuote(
     body: `${Number(target.price)} ${target.currency}`,
     link: '/tekliflerim',
   });
-  if (previous) {
-    await notifySupplier(db, Number(previous.supplier_id), {
+  for (const p of previous) {
+    await notifySupplier(db, Number(p.supplier_id), {
       kind: 'quote_unselected',
-      key: `quote_selected:${previous.id}`,
+      key: `quote_selected:${p.id}`,
       severity: 'warning',
       title: `"${target.material_name}" teklifinizin seçimi kaldırıldı`,
       link: '/tekliflerim',
     });
   }
-  return { selected_id: quoteId, unselected_id: previous ? Number(previous.id) : null };
+  return { selected_id: quoteId, unselected_id: previous.length ? Number(previous[0].id) : null };
 }
 
 /** Seçimi kaldırır; seçili olan teklifin satıcısına bildirim gönderir. */
@@ -124,6 +125,55 @@ export async function unselectQuote(db: Queryable, quoteId: number): Promise<voi
       link: '/tekliflerim',
     });
   }
+}
+
+type QuoteInput = ReturnType<typeof normalize>;
+
+/**
+ * Teklif ekler. "Seçildi" durumu doğrudan yazılmaz: teklif "alındı" olarak eklenir ve
+ * aynı işlemde selectQuote çağrılır (fatura kilidi, önceki seçimin düşürülmesi, bildirimler).
+ */
+export async function createQuote(q: QuoteInput): Promise<number> {
+  return inTx(async (c) => {
+    const { rows } = await c.query(
+      `INSERT INTO quotes (material_id, supplier_id, price, currency, delivery_days, validity_date, status, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date,
+       q.status === 'selected' ? 'received' : q.status, q.notes]
+    );
+    const id = Number(rows[0].id);
+    if (q.status === 'selected') await selectQuote(c, id);
+    return id;
+  });
+}
+
+/**
+ * Teklifi günceller. Seçime giren/çıkan durum değişikliği (ve seçili teklifin malzemesinin değişmesi)
+ * selectQuote/unselectQuote üzerinden aynı işlemde yapılır.
+ */
+export async function updateQuote(id: number, q: QuoteInput): Promise<void> {
+  await inTx(async (c) => {
+    await assertQuoteMutable(c, id);
+    const cur = await c.query('SELECT status, material_id FROM quotes WHERE id = $1', [id]);
+    if (cur.rowCount === 0) throw new InvoiceError('Teklif bulunamadı.', 404);
+    const oldStatus: string = cur.rows[0].status;
+    const materialChanged = Number(cur.rows[0].material_id) !== q.material_id;
+    const keep = q.status === 'selected' || oldStatus === 'selected' ? oldStatus : q.status;
+    await c.query(
+      `UPDATE quotes SET material_id=$1, supplier_id=$2, price=$3, currency=$4, delivery_days=$5,
+              validity_date=$6, status=$7, notes=$8, updated_at = now()
+       WHERE id=$9`,
+      [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date, keep, q.notes, id]
+    );
+    if (q.status === 'selected') {
+      if (oldStatus !== 'selected' || materialChanged) await selectQuote(c, id);
+    } else if (oldStatus === 'selected') {
+      await unselectQuote(c, id);
+      if (q.status !== 'received') {
+        await c.query('UPDATE quotes SET status = $2, updated_at = now() WHERE id = $1', [id, q.status]);
+      }
+    }
+  });
 }
 
 // Teklif listesi:
@@ -220,12 +270,13 @@ router.post('/', requireAuth, requireRole('owner', 'supplier'), async (req: Auth
   const err = await validate(q);
   if (err) return res.status(400).json({ error: err });
 
-  const { rows } = await pool.query(
-    `INSERT INTO quotes (material_id, supplier_id, price, currency, delivery_days, validity_date, status, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date, q.status, q.notes]
-  );
-  const created = await pool.query(QUOTE_SELECT + ' WHERE q.id = $1', [rows[0].id]);
+  let newId: number;
+  try {
+    newId = await createQuote(q);
+  } catch (e) {
+    return sendInvoiceError(res, e);
+  }
+  const created = await pool.query(QUOTE_SELECT + ' WHERE q.id = $1', [newId]);
   res.status(201).json(created.rows[0]);
 });
 
@@ -258,15 +309,7 @@ router.put('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: Au
   if (err) return res.status(400).json({ error: err });
 
   try {
-    await inTx(async (c) => {
-      await assertQuoteMutable(c, id);
-      await c.query(
-        `UPDATE quotes SET material_id=$1, supplier_id=$2, price=$3, currency=$4, delivery_days=$5,
-                validity_date=$6, status=$7, notes=$8, updated_at = now()
-         WHERE id=$9`,
-        [q.material_id, q.supplier_id, q.price, q.currency, q.delivery_days, q.validity_date, q.status, q.notes, id]
-      );
-    });
+    await updateQuote(id, q);
   } catch (e) {
     return sendInvoiceError(res, e);
   }

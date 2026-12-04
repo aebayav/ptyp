@@ -191,4 +191,103 @@ describe.skipIf(!enabled)('fatura kilidi ve seçim bildirimleri (PostgreSQL)', (
     expect(r.rows[0].invoice_no).toBe(d.invoice_no);
     expect(r.rows[0].invoice_status).toBe('submitted');
   });
+  const ownerInput = (materialId: number, supplierId: number, status: string, price = 30) => ({
+    material_id: materialId,
+    supplier_id: supplierId,
+    price,
+    currency: 'TRY',
+    delivery_days: null,
+    validity_date: null,
+    status,
+    notes: '',
+  });
+  const statuses = async (materialId: number) =>
+    (await db.pool.query('SELECT id, status FROM quotes WHERE material_id = $1 ORDER BY id', [materialId])).rows.map(
+      (r) => [r.id, r.status]
+    );
+
+  it('yönetici formu: faturadaki seçili teklifin malzemesine "seçildi" teklif eklenemez/düzenlenemez', async () => {
+    const S1 = await mkSupplier();
+    const S2 = await mkSupplier();
+    const m = await mkMaterial();
+    const q1 = await mkQuote(m.id, S1, 10, 'selected');
+    const q2 = await mkQuote(m.id, S2, 20, 'received');
+    const d = await draft(S1, [q1]);
+    await inv.submitInvoice(d.id, S1);
+    const before = await statuses(m.id);
+    const e1 = await fail(quotes.createQuote(ownerInput(m.id, S2, 'selected')));
+    expect(e1.status).toBe(409);
+    expect(e1.message).toContain(d.invoice_no);
+    const e2 = await fail(quotes.updateQuote(q2, ownerInput(m.id, S2, 'selected', 20)));
+    expect(e2.status).toBe(409);
+    expect(await statuses(m.id)).toEqual(before);
+  });
+
+  it('yönetici formu: "seçildi" durumu selectQuote/unselectQuote üzerinden gider', async () => {
+    const S1 = await mkSupplier();
+    const S2 = await mkSupplier();
+    const m = await mkMaterial();
+    const q1 = await mkQuote(m.id, S1, 10, 'selected');
+    const created = await quotes.createQuote(ownerInput(m.id, S2, 'selected'));
+    expect(await statuses(m.id)).toEqual([
+      [q1, 'received'],
+      [created, 'selected'],
+    ]);
+    const n1 = await db.pool.query('SELECT kind FROM notifications WHERE dedupe_key = $1', [`quote_selected:${q1}`]);
+    expect(n1.rows[0].kind).toBe('quote_unselected');
+    const n2 = await db.pool.query('SELECT kind FROM notifications WHERE dedupe_key = $1', [`quote_selected:${created}`]);
+    expect(n2.rows[0].kind).toBe('quote_selected');
+    await quotes.updateQuote(q1, ownerInput(m.id, S1, 'selected', 10));
+    expect(await statuses(m.id)).toEqual([
+      [q1, 'selected'],
+      [created, 'received'],
+    ]);
+    await quotes.updateQuote(q1, ownerInput(m.id, S1, 'requested', 10));
+    expect(await statuses(m.id)).toEqual([
+      [q1, 'requested'],
+      [created, 'received'],
+    ]);
+    const n1b = await db.pool.query('SELECT kind FROM notifications WHERE dedupe_key = $1', [`quote_selected:${q1}`]);
+    expect(n1b.rows[0].kind).toBe('quote_unselected');
+  });
+
+  it('selectQuote: önceden seçili iki teklif varsa ve biri faturadaysa 409, hiçbiri düşürülmez', async () => {
+    const S1 = await mkSupplier();
+    const S2 = await mkSupplier();
+    const S3 = await mkSupplier();
+    const m = await mkMaterial();
+    const q1 = await mkQuote(m.id, S1, 10, 'selected');
+    const q2 = await mkQuote(m.id, S2, 20, 'selected');
+    const q3 = await mkQuote(m.id, S3, 30, 'received');
+    const d = await draft(S2, [q2]);
+    await inv.submitInvoice(d.id, S2);
+    const e = await fail(quotes.selectQuote(db.pool, q3));
+    expect(e.status).toBe(409);
+    expect(e.message).toContain(d.invoice_no);
+    expect(await statuses(m.id)).toEqual([
+      [q1, 'selected'],
+      [q2, 'selected'],
+      [q3, 'received'],
+    ]);
+  });
+
+  it('selectQuote: önceden seçili tüm teklifler düşürülür ve hepsine bildirim gider', async () => {
+    const S1 = await mkSupplier();
+    const S2 = await mkSupplier();
+    const S3 = await mkSupplier();
+    const m = await mkMaterial();
+    const q1 = await mkQuote(m.id, S1, 10, 'selected');
+    const q2 = await mkQuote(m.id, S2, 20, 'selected');
+    const q3 = await mkQuote(m.id, S3, 30, 'received');
+    await quotes.selectQuote(db.pool, q3);
+    expect(await statuses(m.id)).toEqual([
+      [q1, 'received'],
+      [q2, 'received'],
+      [q3, 'selected'],
+    ]);
+    for (const q of [q1, q2]) {
+      const r = await db.pool.query('SELECT kind, supplier_id FROM notifications WHERE dedupe_key = $1', [`quote_selected:${q}`]);
+      expect(r.rows[0].kind).toBe('quote_unselected');
+    }
+  });
 });
