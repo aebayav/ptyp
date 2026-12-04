@@ -11,15 +11,23 @@ export function validateTaxNumber(raw: string): string | null {
   return /^\d{10,11}$/.test(v) ? null : 'Vergi numarası 10 (VKN) veya 11 (TCKN) haneli olmalıdır.';
 }
 
+/** Satıcıya dönen kolonlar; iç `notes` alanı bilerek yok. */
+export const SUPPLIER_SELF_COLUMNS = 'id, name, contact_name, phone, email, address, tax_office, tax_number';
+
+export async function getSupplierSelf(q: { query: (sql: string, p?: any[]) => Promise<{ rows: any[] }> }, sid: number) {
+  const { rows } = await q.query(`SELECT ${SUPPLIER_SELF_COLUMNS} FROM suppliers WHERE id = $1`, [sid]);
+  return rows[0] ?? null;
+}
+
 const NO_SUPPLIER = 'Hesabınız bir satıcı firmasına bağlı değil. Yöneticinizle iletişime geçin.';
 
 // Satıcının kendi kartı (owner kısıtından önce tanımlanır)
 router.get('/me', requireAuth, requireRole('supplier'), async (req: AuthedRequest, res: Response) => {
   const sid = req.user!.supplier_id;
   if (!sid) return res.status(403).json({ error: NO_SUPPLIER });
-  const { rows } = await pool.query('SELECT * FROM suppliers WHERE id = $1', [sid]);
-  if (!rows[0]) return res.status(404).json({ error: 'Satıcı bulunamadı.' });
-  res.json(rows[0]);
+  const row = await getSupplierSelf(pool, sid);
+  if (!row) return res.status(404).json({ error: 'Satıcı bulunamadı.' });
+  res.json(row);
 });
 
 router.put('/me', requireAuth, requireRole('supplier'), async (req: AuthedRequest, res: Response) => {
@@ -31,7 +39,7 @@ router.put('/me', requireAuth, requireRole('supplier'), async (req: AuthedReques
   if (taxErr) return res.status(400).json({ error: taxErr });
   const { rows } = await pool.query(
     `UPDATE suppliers SET phone=$1, email=$2, address=$3, tax_office=$4, tax_number=$5
-     WHERE id=$6 RETURNING *`,
+     WHERE id=$6 RETURNING ${SUPPLIER_SELF_COLUMNS}`,
     [str('phone'), str('email'), str('address'), str('tax_office'), str('tax_number'), sid]
   );
   if (!rows[0]) return res.status(404).json({ error: 'Satıcı bulunamadı.' });

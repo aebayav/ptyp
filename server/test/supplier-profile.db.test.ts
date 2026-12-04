@@ -36,4 +36,19 @@ describe.skipIf(!enabled)('satıcı portalı şeması ve vergi alanları (Postgr
   it('company_profile tek satırdır', async () => {
     await expect(db.pool.query('INSERT INTO company_profile (id) VALUES (2)')).rejects.toThrow();
   });
+
+  it('satıcı kendi kartında iç notları görmez', async () => {
+    const name = `Gizlilik Testi ${Date.now()}`;
+    const ins = await db.pool.query(
+      `INSERT INTO suppliers (name, notes, tax_number) VALUES ($1, 'ic-not', '1234567890') RETURNING id`,
+      [name]
+    );
+    const row = await suppliers.getSupplierSelf(db.pool, ins.rows[0].id);
+    expect(row.name).toBe(name);
+    expect(row.tax_number).toBe('1234567890');
+    expect(row).not.toHaveProperty('notes');
+    expect(row).not.toHaveProperty('created_at');
+    expect(suppliers.SUPPLIER_SELF_COLUMNS).not.toContain('notes');
+    await db.pool.query('DELETE FROM suppliers WHERE id = $1', [ins.rows[0].id]);
+  });
 });
