@@ -108,13 +108,43 @@ jobs:
           DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
           DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
         run: |
-          STRICT_OPT="${DEPLOY_KNOWN_HOSTS:+yes}"
-          APP_DIR="${DEPLOY_APP_DIR:-~/ptyp}"
-          SSH_ARGS=(-o "StrictHostKeyChecking=${STRICT_OPT:-accept-new}" -o BatchMode=yes)
-          if [ -n "$DEPLOY_JUMP_HOST" ]; then
-            SSH_ARGS+=(-J "$DEPLOY_JUMP_HOST")
+          # Sır değerlerindeki boşluk/satır sonlarını ve yanlışlıkla yapıştırılan
+          # "ssh", "--" gibi önekleri temizle: ssh, "-" ile başlayan hedefi seçenek
+          # sanıp "unknown option -- -" hatasıyla düşüyordu.
+          clean() {
+            local v="${1//$'\r'/}"
+            v="${v//$'\n'/ }"
+            v="$(printf '%s' "$v" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+            v="$(printf '%s' "$v" | sed -E 's/^ssh[[:space:]]+//; s/^--[[:space:]]*//')"
+            printf '%s' "$v"
+          }
+          TARGET="$(clean "$DEPLOY_TARGET")"
+          JUMP="$(clean "$DEPLOY_JUMP_HOST")"
+          PORT=""
+          # user@host:port biçimini de kabul et (ssh hedefte port almaz)
+          if [[ "$TARGET" =~ ^([^@[:space:]]+@)?([^:@[:space:]]+):([0-9]+)$ ]]; then
+            TARGET="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+            PORT="${BASH_REMATCH[3]}"
           fi
-          ssh "${SSH_ARGS[@]}" "$DEPLOY_TARGET" "set -e
+          if [[ ! "$TARGET" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9._:-]+$ ]] || [[ "$TARGET" == -* ]]; then
+            echo "::error::DEPLOY_TARGET sırrı geçersiz. Beklenen biçim: kullanici@sunucu (ör. deploy@203.0.113.10) veya kullanici@sunucu:port — başında '-', 'ssh' ya da boşluk olmamalı."
+            exit 1
+          fi
+          if [ -n "$JUMP" ] && [[ "$JUMP" == -* || "$JUMP" =~ [[:space:]] ]]; then
+            echo "::error::DEPLOY_JUMP_HOST sırrı geçersiz. Beklenen biçim: kullanici@sunucu[:port]"
+            exit 1
+          fi
+
+          if [ -n "$DEPLOY_KNOWN_HOSTS" ]; then STRICT_OPT=yes; else STRICT_OPT=accept-new; fi
+          APP_DIR="${DEPLOY_APP_DIR:-~/ptyp}"
+          SSH_ARGS=(-o "StrictHostKeyChecking=${STRICT_OPT}" -o BatchMode=yes)
+          if [ -n "$PORT" ]; then
+            SSH_ARGS+=(-p "$PORT")
+          fi
+          if [ -n "$JUMP" ]; then
+            SSH_ARGS+=(-J "$JUMP")
+          fi
+          ssh "${SSH_ARGS[@]}" "$TARGET" "set -e
           cd ${APP_DIR}
           git fetch -q origin
           git reset --hard origin/main -q
