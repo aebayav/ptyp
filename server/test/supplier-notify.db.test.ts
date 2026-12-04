@@ -113,11 +113,15 @@ describe.skipIf(!enabled)('satıcı bildirimleri (PostgreSQL)', () => {
     const now = new Date();
     await db.pool.query('DELETE FROM notification_digests WHERE digest_date = $1', [n.istanbulDate(now)]);
     sent.length = 0;
-    const res = await n.sendDailyDigest(now);
-    expect(res.sent).toBe(true);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].text).not.toContain(title);
-    expect(sent[0].html).not.toContain(title);
-    expect(sent[0].text).toContain(`Yönetici ${sfx}`);
+    try {
+      const res = await n.sendDailyDigest(now);
+      expect(res.sent).toBe(true);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].text).not.toContain(title);
+      expect(sent[0].html).not.toContain(title);
+      expect(sent[0].text).toContain(`Yönetici ${sfx}`);
+    } finally {
+      await db.pool.query('DELETE FROM notification_digests WHERE digest_date = $1', [n.istanbulDate(now)]);
+    }
   });
 });
