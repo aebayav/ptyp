@@ -1,8 +1,29 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
+import { DEADLINE_TZ, parseDeadline } from '../quote-deadline';
+import { notifyAllSuppliers } from '../supplier-notify';
+import { trDate } from '../notifications';
 
 const router = Router();
+
+const LOCAL_DEADLINE = `to_char(m.quote_deadline AT TIME ZONE '${DEADLINE_TZ}', 'YYYY-MM-DD"T"HH24:MI')`;
+
+/** Teklife açılan malzeme için tüm satıcılara bildirim (ekleme/güncelleme başarılı olduktan sonra). */
+async function announceOpen(m: { id: number; name: string; quantity: unknown; unit: string }): Promise<void> {
+  const { rows } = await pool.query(
+    `SELECT to_char(quote_deadline AT TIME ZONE '${DEADLINE_TZ}', 'YYYY-MM-DD HH24:MI') AS dl FROM materials WHERE id = $1`,
+    [m.id]
+  );
+  const dl: string | null = rows[0]?.dl ?? null;
+  await notifyAllSuppliers(pool, {
+    kind: 'material_open',
+    key: `material_open:m${m.id}`,
+    title: `"${m.name}" teklife açıldı`,
+    body: `${Number(m.quantity)} ${m.unit}` + (dl ? ` · Son teklif: ${trDate(dl)} ${dl.slice(11, 16)}` : ''),
+    link: '/malzemeler',
+  });
+}
 
 // Kategori listesi (form önerileri için — tüm giriş yapanlar görebilir)
 router.get('/categories', requireAuth, async (_req: Request, res: Response) => {
@@ -19,13 +40,14 @@ router.get('/categories', requireAuth, async (_req: Request, res: Response) => {
 router.get('/', requireAuth, requireRole('owner', 'supplier'), async (req: AuthedRequest, res: Response) => {
   if (req.user!.role === 'supplier') {
     const { rows } = await pool.query(
-      `SELECT id, code, name, category, spec, unit, quantity, status
+      `SELECT id, code, name, category, spec, unit, quantity, status, quote_deadline,
+              (quote_deadline IS NOT NULL AND quote_deadline < now()) AS deadline_passed
        FROM materials WHERE status = 'open' ORDER BY code`
     );
     return res.json(rows);
   }
   const { rows } = await pool.query(`
-    SELECT m.*, COUNT(q.id)::int AS quote_count
+    SELECT m.*, ${LOCAL_DEADLINE} AS quote_deadline_local, COUNT(q.id)::int AS quote_count
     FROM materials m
     LEFT JOIN quotes q ON q.material_id = m.id
     GROUP BY m.id
@@ -81,16 +103,25 @@ router.post('/', requireAuth, requireRole('owner'), async (req: Request, res: Re
   const tpErr = invalidTargetPrice(m);
   if (tpErr) return res.status(400).json({ error: tpErr });
 
+  let deadline: string | null;
+  try {
+    deadline = parseDeadline(req.body?.quote_deadline);
+  } catch (e: any) {
+    return res.status(400).json({ error: e.message });
+  }
+
   const code = m.code || (await nextCode());
   if (await codeTaken(code)) {
     return res.status(400).json({ error: `"${code}" kodu zaten kullanılıyor. Lütfen farklı bir kod girin.` });
   }
 
   const { rows } = await pool.query(
-    `INSERT INTO materials (code, name, category, spec, unit, quantity, target_price, status, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-    [code, m.name, m.category, m.spec, m.unit, m.quantity, m.target_price, m.status, m.notes]
+    `INSERT INTO materials (code, name, category, spec, unit, quantity, target_price, status, notes, quote_deadline)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamp AT TIME ZONE '${DEADLINE_TZ}')
+     RETURNING *, ${LOCAL_DEADLINE.replace(/m\./g, '')} AS quote_deadline_local`,
+    [code, m.name, m.category, m.spec, m.unit, m.quantity, m.target_price, m.status, m.notes, deadline]
   );
+  if (rows[0].status === 'open') await announceOpen(rows[0]);
   res.status(201).json({ ...rows[0], quote_count: 0 });
 });
 
@@ -105,6 +136,13 @@ router.put('/:id', requireAuth, requireRole('owner'), async (req: Request, res: 
   const tpErr = invalidTargetPrice(m);
   if (tpErr) return res.status(400).json({ error: tpErr });
 
+  let deadline: string | null;
+  try {
+    deadline = parseDeadline(req.body?.quote_deadline);
+  } catch (e: any) {
+    return res.status(400).json({ error: e.message });
+  }
+
   const current = await pool.query('SELECT code FROM materials WHERE id = $1', [id]);
   const finalCode = m.code || current.rows[0].code;
   if (m.code && (await codeTaken(finalCode, id))) {
@@ -113,9 +151,12 @@ router.put('/:id', requireAuth, requireRole('owner'), async (req: Request, res: 
 
   const { rows } = await pool.query(
     `UPDATE materials SET code=$1, name=$2, category=$3, spec=$4, unit=$5, quantity=$6,
-            target_price=$7, status=$8, notes=$9 WHERE id=$10 RETURNING *`,
-    [finalCode, m.name, m.category, m.spec, m.unit, m.quantity, m.target_price, m.status, m.notes, id]
+            target_price=$7, status=$8, notes=$9,
+            quote_deadline=$11::timestamp AT TIME ZONE '${DEADLINE_TZ}'
+     WHERE id=$10 RETURNING *, ${LOCAL_DEADLINE.replace(/m\./g, '')} AS quote_deadline_local`,
+    [finalCode, m.name, m.category, m.spec, m.unit, m.quantity, m.target_price, m.status, m.notes, id, deadline]
   );
+  if (rows[0].status === 'open' && existing.rows[0].status !== 'open') await announceOpen(rows[0]);
   const cnt = await pool.query('SELECT COUNT(*)::int AS c FROM quotes WHERE material_id = $1', [id]);
   res.json({ ...rows[0], quote_count: cnt.rows[0].c });
 });

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from '../db';
 import { AuthedRequest, requireAuth, requireRole } from '../auth';
 import { toDateOrNull } from '../dates';
+import { supplierQuoteBlock } from '../quote-deadline';
 
 const router = Router();
 
@@ -77,11 +78,8 @@ router.post('/', requireAuth, requireRole('owner', 'supplier'), async (req: Auth
     }
     q.supplier_id = sid;
     q.status = 'received';
-    const mat = await pool.query('SELECT status FROM materials WHERE id = $1', [q.material_id]);
-    if (mat.rowCount === 0) return res.status(400).json({ error: 'Seçilen malzeme bulunamadı.' });
-    if (mat.rows[0].status !== 'open') {
-      return res.status(400).json({ error: 'Bu malzeme için teklif toplama kapatılmış.' });
-    }
+    const block = await supplierQuoteBlock(pool, q.material_id);
+    if (block) return res.status(400).json({ error: block });
   }
   const err = await validate(q);
   if (err) return res.status(400).json({ error: err });
@@ -108,6 +106,8 @@ router.put('/:id', requireAuth, requireRole('owner', 'supplier'), async (req: Au
     if (existing.rows[0].status === 'selected') {
       return res.status(400).json({ error: 'Seçilmiş bir teklif değiştirilemez. Yöneticinizle iletişime geçin.' });
     }
+    const block = await supplierQuoteBlock(pool, existing.rows[0].material_id);
+    if (block) return res.status(400).json({ error: block });
   }
 
   const q = normalize(req.body || {});
@@ -145,6 +145,8 @@ router.delete('/:id', requireAuth, requireRole('owner', 'supplier'), async (req:
     if (existing.rows[0].status === 'selected') {
       return res.status(400).json({ error: 'Seçilmiş bir teklif silinemez. Yöneticinizle iletişime geçin.' });
     }
+    const block = await supplierQuoteBlock(pool, existing.rows[0].material_id);
+    if (block) return res.status(400).json({ error: block });
   }
 
   const r = await pool.query('DELETE FROM quotes WHERE id = $1', [id]);

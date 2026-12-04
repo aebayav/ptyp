@@ -7,6 +7,7 @@
 //   ledger_unsealed  — geçmiş günlerde mühürlenmemiş günlük hakediş defteri kayıtları
 //   stock_low        — keşfe göre kritik / tükenmiş / eksiye düşmüş stok
 //   photo_review     — elle onay bekleyen saha fotoğrafları
+//   quote_deadline   — son teklif tarihine 24 saatten az kalan, teklifsiz satıcılar
 //   saha_requests    — 2 günden uzun süredir açık saha malzeme talepleri
 import crypto from 'crypto';
 import { pool } from './db';
@@ -254,6 +255,28 @@ async function inspectionObjections(db: Queryable): Promise<Alert[]> {
   });
 }
 
+async function quoteDeadline(db: Queryable): Promise<Alert[]> {
+  const { rows } = await db.query(`
+    SELECT m.id AS mid, m.name, s.id AS sid,
+           to_char(m.quote_deadline AT TIME ZONE 'Europe/Istanbul', 'DD.MM.YYYY HH24:MI') AS dl
+    FROM materials m
+    CROSS JOIN suppliers s
+    WHERE m.status = 'open'
+      AND m.quote_deadline >= now() AND m.quote_deadline <= now() + interval '24 hours'
+      AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.material_id = m.id AND q.supplier_id = s.id)
+    ORDER BY m.id, s.id`);
+  return rows.map((r) => ({
+    key: `quote_deadline:m${r.mid}:s${r.sid}`,
+    kind: 'quote_deadline',
+    severity: 'warning' as Severity,
+    project_id: null,
+    supplier_id: r.sid,
+    title: `"${r.name}" için son teklif: ${r.dl}`,
+    body: 'Henüz teklif vermediniz.',
+    link: '/malzemeler',
+  }));
+}
+
 export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   late_tasks: lateTasks,
   cert_expiring: certExpiring,
@@ -263,6 +286,7 @@ export const RULES: Record<string, (db: Queryable) => Promise<Alert[]>> = {
   saha_requests: sahaRequests,
   wind_forecast: windForecast,
   inspection_objection: inspectionObjections,
+  quote_deadline: quoteDeadline,
 };
 
 /** Tüm kuralları çalıştırır; bir kural hata verirse diğerleri yine değerlendirilir. */
