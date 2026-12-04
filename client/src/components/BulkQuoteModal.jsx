@@ -5,7 +5,14 @@ import Modal from './Modal';
 
 // Seçilen malzemelere tek seferde teklif verir (POST /api/quotes/bulk)
 export default function BulkQuoteModal({ materials, myQuotes, onCancel, onSaved }) {
-  const existing = (id) => myQuotes.find((q) => q.material_id === id);
+  // Sunucu en son GÜNCELLENEN teklifi günceller (updated_at DESC, id DESC); ön doldurma da onu kullanır
+  const newer = (a, b) => {
+    const ta = new Date(a.updated_at).getTime() || 0;
+    const tb = new Date(b.updated_at).getTime() || 0;
+    return ta !== tb ? ta > tb : a.id > b.id;
+  };
+  const existing = (id) =>
+    myQuotes.filter((q) => q.material_id === id).reduce((best, q) => (!best || newer(q, best) ? q : best), null);
   const [rows, setRows] = useState(() =>
     Object.fromEntries(
       materials.map((m) => {
