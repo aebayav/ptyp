@@ -92,13 +92,17 @@ jobs:
           touch ~/.ssh/known_hosts
           if [ -n "$KNOWN_HOSTS" ]; then
             printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          elif [ -n "$JUMP_HOST" ]; then
-            ssh-keyscan -H "$JUMP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            STRICT=yes
+          else
+            STRICT=accept-new
           fi
           chmod 600 ~/.ssh/known_hosts
+          # -J ile açılan jump bağlantısı komut satırındaki -o seçeneklerini almaz,
+          # yalnızca ~/.ssh/config okur; host key politikası her iki atlama için burada.
+          printf 'Host *\n  StrictHostKeyChecking %s\n  BatchMode yes\n  UserKnownHostsFile ~/.ssh/known_hosts\n' "$STRICT" > ~/.ssh/config
+          chmod 600 ~/.ssh/config
         env:
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          JUMP_HOST: ${{ secrets.DEPLOY_JUMP_HOST }}
 
       - name: Dağıt — git pull, build, restart, sağlık kontrolü
         if: steps.check.outputs.ready == 'true'
