@@ -89,8 +89,8 @@ async def verify_internal_token(request: Request, call_next):
 EVREN_BASE_URL = os.environ.get("EVREN_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1").rstrip("/")
 EVREN_API_KEY = os.environ.get("EVREN_API_KEY", "").strip()
 LLM_PROVIDER = (os.environ.get("LLM_PROVIDER") or ("evren" if EVREN_API_KEY else "ollama")).strip().lower()
-EVREN_VISION_MODEL = os.environ.get("EVREN_VISION_MODEL", "gemma-4-31b").strip()
-EVREN_POLE_MODEL = os.environ.get("EVREN_POLE_MODEL", "gemma-4-31b").strip()
+EVREN_VISION_MODEL = os.environ.get("EVREN_VISION_MODEL", "deepseek-v4.1-flash").strip()
+EVREN_POLE_MODEL = os.environ.get("EVREN_POLE_MODEL", "deepseek-v4.1-flash").strip()
 EVREN_THINKING = os.environ.get("EVREN_THINKING", "0").strip().lower() in ("1", "true")
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
