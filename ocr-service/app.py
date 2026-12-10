@@ -2539,55 +2539,77 @@ async def ocr_page_glm(
     page_rows: list[list[dict]] = []
     dtl_rows: list[dict] = []
     has_table_grid = prep.v_row is not None and float(prep.v_row.max()) >= 20
-    if len(bands) <= 12 and not has_table_grid:
-        text = await glm_read([encode_b64(prep.gray, fmt=".png")], PAGE_PROMPT, 2048)
+    # EVREN'de güçlü 1M bağlamlı VLM mevcut: 46+ bantı tek tek okumadan önce 1 tam sayfa çağrısı dene
+    if LLM_PROVIDER == "evren" or (len(bands) <= 12 and not has_table_grid):
+        full_max_w = 2400 if LLM_PROVIDER == "evren" else 1200
+        full_tokens = 4096 if LLM_PROVIDER == "evren" else 2048
+        text = await glm_read([encode_b64(prep.gray, max_w=full_max_w, fmt=".png")], PAGE_PROMPT, full_tokens)
+        full_dtl: list[dict] = []
         for l in (text or "").splitlines():
+            dtl_l = parse_dtl_line(l)
+            if dtl_l is not None:
+                full_dtl.append(dtl_l)
             parsed = parse_glm_line(l)
             if parsed is None or _is_noise_line(parsed):
                 continue
             page_rows.append(cells_from_parsed(parsed))
         valid = sum(1 for r in page_rows if len(r) >= 3)
-        if valid >= max(2, len(bands) - 2):
-            return _finalize_rows(page_rows), dtl_rows, header_info, len(bands), 0
+        min_needed = max(3, min(len(bands) // 4, 8)) if LLM_PROVIDER == "evren" else max(2, len(bands) - 2)
+        if valid >= min_needed:
+            final_full_dtl = finalize_dtl_rows(full_dtl)
+            log.info("tam sayfa VLM okuması başarılı (geçerli=%d, bant=%d)", valid, len(bands))
+            return _finalize_rows(page_rows, final_full_dtl), final_full_dtl, header_info, len(bands), 1
         log.info("sayfa okuması zayıf (geçerli=%d, bant=%d) → bant bant oku", valid, len(bands))
 
     plan = plan_bands(prep)
-    parsed_list: list[dict | None] = []
+    parsed_list: list[dict | None] = [None] * len(plan)
     dtl_by_idx: dict[int, dict] = {}
     band_reads = 0
+    sem = asyncio.Semaphore(OCR_CONCURRENCY)
 
-    # 1. Geçiş: tam genişlikli şeridi VLM ile oku (hem tüm DTL sütunları hem koordinatlar çıkar)
-    for idx, (y0, y1) in enumerate(plan):
-        if request is not None and await request.is_disconnected():
-            raise RuntimeError("İstemci bağlantıyı kapattı")
-        full_band = compose_full_band(prep.gray[y0:y1, :])
-        line = await glm_read([encode_b64(full_band, max_w=3400, fmt=".png")], BAND_TEXT_PROMPT, 160)
-        band_reads += 1
-        dtl = parse_dtl_line(line or "")
-        if dtl is not None:
-            dtl_by_idx[idx] = dtl
-            if _is_valid_coord_pair(dtl.get("easting"), dtl.get("northing")):
-                pole_clean = re.sub(r"\(.*\)", "", str(dtl.get("pole") or "")).strip() or str(dtl.get("pole") or "")
-                parsed_list.append(
-                    {
+    # 1. Geçiş: tam genişlikli şeridi VLM ile oku (OCR_CONCURRENCY kadar paralel)
+    async def _read_pass1(idx: int, y0: int, y1: int):
+        nonlocal band_reads
+        async with sem:
+            if request is not None and await request.is_disconnected():
+                raise RuntimeError("İstemci bağlantıyı kapattı")
+            full_band = compose_full_band(prep.gray[y0:y1, :])
+            line = await glm_read([encode_b64(full_band, max_w=3400, fmt=".png")], BAND_TEXT_PROMPT, 160)
+            band_reads += 1
+            dtl = parse_dtl_line(line or "")
+            if dtl is not None:
+                dtl_by_idx[idx] = dtl
+                if _is_valid_coord_pair(dtl.get("easting"), dtl.get("northing")):
+                    pole_clean = re.sub(r"\(.*\)", "", str(dtl.get("pole") or "")).strip() or str(dtl.get("pole") or "")
+                    parsed_list[idx] = {
                         "pole": pole_clean,
                         "coords": [f"{dtl['easting']:.2f}", f"{dtl['northing']:.2f}"],
                         "text": line or "",
                     }
-                )
-                continue
-            if dtl.get("pole") == "PORTAL" and not COORD_RE.search(line or ""):
-                parsed_list.append({"pole": "PORTAL", "coords": [], "text": line or "", "portal": True})
-                continue
-        parsed_list.append(parse_glm_line(line or ""))
+                    return
+                if dtl.get("pole") == "PORTAL" and not COORD_RE.search(line or ""):
+                    parsed_list[idx] = {"pole": "PORTAL", "coords": [], "text": line or "", "portal": True}
+                    return
+            parsed_list[idx] = parse_glm_line(line or "")
+
+    await asyncio.gather(*[_read_pass1(idx, y0, y1) for idx, (y0, y1) in enumerate(plan)])
 
     # 2. Geçiş (RETRY_WEAK): zayıf bantları dar odaklı compose_band + ikili görüntüyle tekrar dene
-    if RETRY_WEAK and plan:
-        for i in range(len(plan)):
+    # İlk geçişte 15+ bantta hiç geçerli satır çıkmadıysa (yanlış yön/okunamaz sayfa) 100+ ek çağrı yapma
+    pass1_valid = sum(1 for p in parsed_list if p is not None and not p.get("weak") and len(p.get("coords") or []) >= 2)
+    skip_retry = LLM_PROVIDER == "evren" and len(plan) >= 15 and pass1_valid == 0
+    if skip_retry:
+        log.warning("1. geçişte %d bantta 0 geçerli satır → gereksiz kredi tüketimini önlemek için RETRY_WEAK atlandı", len(plan))
+
+    if RETRY_WEAK and plan and not skip_retry:
+        async def _read_pass2(i: int):
+            nonlocal band_reads
             p = parsed_list[i]
             if p is not None and p.get("portal"):
-                continue
-            if p is None or p.get("weak"):
+                return
+            if p is not None and not p.get("weak"):
+                return
+            async with sem:
                 if request is not None and await request.is_disconnected():
                     raise RuntimeError("İstemci bağlantıyı kapattı")
                 y0, y1 = plan[i]
@@ -2609,7 +2631,7 @@ async def ocr_page_glm(
                     if i in dtl_by_idx and len(p2.get("coords") or []) >= 2:
                         dtl_by_idx[i]["easting"] = float(p2["coords"][0])
                         dtl_by_idx[i]["northing"] = float(p2["coords"][1])
-                    continue
+                    return
                 bw = cv2.bitwise_not(prep.ink[y0:y1])
                 line3 = await glm_read([encode_b64(compose_band(bw), max_w=2200, fmt=".png")], ROW_PROMPT, 96)
                 band_reads += 1
@@ -2621,6 +2643,8 @@ async def ocr_page_glm(
                     if i in dtl_by_idx and len(p3.get("coords") or []) >= 2 and not p3.get("weak"):
                         dtl_by_idx[i]["easting"] = float(p3["coords"][0])
                         dtl_by_idx[i]["northing"] = float(p3["coords"][1])
+
+        await asyncio.gather(*[_read_pass2(i) for i in range(len(plan))])
 
     rows: list[list[dict]] = []
     for idx, p in enumerate(parsed_list):
@@ -2811,7 +2835,8 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
     if not images:
         log.warning("görüntü bulunamadı: %s", file.filename)
         return JSONResponse(status_code=400, content={"error": "Görüntü bulunamadı"})
-    log.info("sayfalar: %d (%dx%d) — akıllı OCR (%s)", len(images), images[0].shape[1], images[0].shape[0], VISION_MODEL)
+    active_vlm = EVREN_VISION_MODEL if LLM_PROVIDER == "evren" else VISION_MODEL
+    log.info("sayfalar: %d (%dx%d) — akıllı OCR (%s/%s)", len(images), images[0].shape[1], images[0].shape[0], LLM_PROVIDER, active_vlm)
 
     async with _ocr_lock:
         out_pages = []
@@ -2833,55 +2858,83 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
                     await ocr_page_indra(original, deskew=False)
                 ) if INDRA_ENABLED else ([], [], [], [], [], 0)
                 indra_valid = sum(1 for _, r in indra_rows if len(r) >= 3)
+                # yön=auto iken Indra yeterli satır bulamazsa (örn. yan taranmış DTL), VLM'e düşmeden 90°/270° dene
+                if INDRA_ENABLED and indra_valid < INDRA_MIN_ROWS and rot_arg not in ("0", "90", "180", "270"):
+                    for deg in (90, 270):
+                        if await request.is_disconnected():
+                            return JSONResponse(status_code=499, content={"error": "İstemci bağlantıyı kapattı"})
+                        alt_oriented = await asyncio.to_thread(rotate_page_orthogonal, oriented, deg)
+                        alt_original = await asyncio.to_thread(deskew_for_ocr, alt_oriented)
+                        r2, w2, d2, dw2, wr2, ms2 = await ocr_page_indra(alt_original, deskew=False)
+                        v2 = sum(1 for _, r in r2 if len(r) >= 3)
+                        log.info("yön=auto ek deneme (%d°): indra_valid=%d (%dms)", deg, v2, ms2)
+                        if v2 > indra_valid:
+                            original = alt_original
+                            indra_rows, indra_weak, indra_dtl, indra_dtl_weak, indra_weak_rows, indra_ms = (
+                                r2, w2, d2, dw2, wr2, ms2
+                            )
+                            indra_valid = v2
+                        if indra_valid >= INDRA_MIN_ROWS:
+                            break
                 if indra_valid >= INDRA_MIN_ROWS:
-                    # VLM dolgusu: Indra'nın eksik bıraktığı bantları tek tek okut
+                    # VLM dolgusu: Indra'nın eksik bıraktığı bantları paralel okut
                     filled_y: set[int] = set()
-                    for fy0, fy1 in indra_weak[:8]:
-                        try:
-                            band_img = original[fy0:fy1]
-                            if band_img.shape[0] < 12:
-                                continue
-                            composed = await asyncio.to_thread(compose_band, band_img)
-                            line = await glm_read([encode_b64(composed, max_w=1600, fmt=".png")], ROW_PROMPT, 128)
-                            p2 = parse_glm_line(line or "")
-                            if p2 and not p2.get("weak") and len(p2.get("coords") or []) >= 2:
-                                c2 = cells_from_parsed(p2)
-                                if len(c2) >= 3:
-                                    indra_rows.append((fy0, c2))
-                                    filled_y.add(fy0)
-                        except Exception:
-                            continue
+                    fill_sem = asyncio.Semaphore(OCR_CONCURRENCY)
+
+                    async def _fill_weak_band(fy0: int, fy1: int):
+                        async with fill_sem:
+                            try:
+                                band_img = original[fy0:fy1]
+                                if band_img.shape[0] < 12:
+                                    return
+                                composed = await asyncio.to_thread(compose_band, band_img)
+                                line = await glm_read([encode_b64(composed, max_w=1600, fmt=".png")], ROW_PROMPT, 128)
+                                p2 = parse_glm_line(line or "")
+                                if p2 and not p2.get("weak") and len(p2.get("coords") or []) >= 2:
+                                    c2 = cells_from_parsed(p2)
+                                    if len(c2) >= 3:
+                                        indra_rows.append((fy0, c2))
+                                        filled_y.add(fy0)
+                            except Exception:
+                                return
+
+                    if indra_weak[:8]:
+                        await asyncio.gather(*[_fill_weak_band(fy0, fy1) for fy0, fy1 in indra_weak[:8]])
                     # Dolgusu başarısız zayıf satırları belirsiz (0.4) olarak geri ekle:
                     # düzeltme tablosunda görünsün, KMZ'de asla sessiz boşluk kalmasın
                     for fy0, wr in indra_weak_rows:
                         if fy0 not in filled_y and len(wr) >= 3:
                             indra_rows.append((fy0, wr))
-                    # VLM ikinci geçiş: direk özellikleri eksik satırları tam genişlikte okut
-                    for gy0, gy1, gpole in indra_dtl_weak[:12]:
-                        try:
-                            band_img = cv2.cvtColor(original[gy0:gy1], cv2.COLOR_RGB2GRAY)
-                            fullb = await asyncio.to_thread(compose_full_band, band_img)
-                            line = await glm_read([encode_b64(fullb, max_w=2200, fmt=".png")], BAND_TEXT_PROMPT, 160)
-                            gdtl = parse_dtl_line(line or "")
-                            if not gdtl:
-                                continue
-                            if ":" in gpole and gpole.split(":", 1)[0].isdigit():
-                                d_idx = int(gpole.split(":", 1)[0])
-                                if 0 <= d_idx < len(indra_dtl):
-                                    d = indra_dtl[d_idx]
-                                    for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
-                                        if not d.get(k) and gdtl.get(k):
-                                            d[k] = gdtl[k]
-                                continue
-                            key = re.sub(r"\(.*\)", "", gpole).strip()
-                            for d in indra_dtl:
-                                if re.sub(r"\(.*\)", "", str(d.get("pole") or "")).strip() == key:
-                                    for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
-                                        if not d.get(k) and gdtl.get(k):
-                                            d[k] = gdtl[k]
-                                    break
-                        except Exception:
-                            continue
+                    # VLM ikinci geçiş: direk özellikleri eksik satırları tam genişlikte paralel okut
+                    async def _fill_dtl_weak(gy0: int, gy1: int, gpole: str):
+                        async with fill_sem:
+                            try:
+                                band_img = cv2.cvtColor(original[gy0:gy1], cv2.COLOR_RGB2GRAY)
+                                fullb = await asyncio.to_thread(compose_full_band, band_img)
+                                line = await glm_read([encode_b64(fullb, max_w=2200, fmt=".png")], BAND_TEXT_PROMPT, 160)
+                                gdtl = parse_dtl_line(line or "")
+                                if not gdtl:
+                                    return
+                                if ":" in gpole and gpole.split(":", 1)[0].isdigit():
+                                    d_idx = int(gpole.split(":", 1)[0])
+                                    if 0 <= d_idx < len(indra_dtl):
+                                        d = indra_dtl[d_idx]
+                                        for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
+                                            if not d.get(k) and gdtl.get(k):
+                                                d[k] = gdtl[k]
+                                    return
+                                key = re.sub(r"\(.*\)", "", gpole).strip()
+                                for d in indra_dtl:
+                                    if re.sub(r"\(.*\)", "", str(d.get("pole") or "")).strip() == key:
+                                        for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
+                                            if not d.get(k) and gdtl.get(k):
+                                                d[k] = gdtl[k]
+                                        break
+                            except Exception:
+                                return
+
+                    if indra_dtl_weak[:12]:
+                        await asyncio.gather(*[_fill_dtl_weak(gy0, gy1, gpole) for gy0, gy1, gpole in indra_dtl_weak[:12]])
                     indra_rows.sort(key=lambda t: t[0])
                     page_dtl_rows = finalize_dtl_rows(indra_dtl)
                     rows = _finalize_rows([cells for _, cells in indra_rows], page_dtl_rows)
