@@ -2,7 +2,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth, requireRole } from '../auth';
 import { config } from '../config';
-import { AssistantError, askAssistant, chatOllama, collectFacts, factsToText, weeklySummaryText } from '../assistant';
+import { AssistantError, activeAssistantModel, askAssistant, chatLLM, collectFacts, factsToText, weeklySummaryText } from '../assistant';
 
 const router = Router();
 router.use(requireAuth, requireRole('owner'));
@@ -31,7 +31,7 @@ router.get(
   '/:projectId/facts',
   wrap(async (req, res) => {
     const f = await facts(req);
-    res.json({ facts: f, text: factsToText(f), model: config.assistantModel || null });
+    res.json({ facts: f, text: factsToText(f), model: activeAssistantModel() || null, provider: config.llmProvider });
   })
 );
 
@@ -49,7 +49,7 @@ router.get(
     const f = await facts(req);
     const text = weeklySummaryText(f);
     if (req.query.polish !== '1') return res.json({ text, polished: null });
-    const polished = await chatOllama(
+    const { text: polished, meta } = await chatLLM(
       [
         {
           role: 'system',
@@ -61,7 +61,7 @@ router.get(
       ],
       { numPredict: 500 }
     );
-    res.json({ text, polished });
+    res.json({ text, polished, usage: meta });
   })
 );
 

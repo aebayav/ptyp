@@ -1,7 +1,7 @@
 import http from 'http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../src/config';
-import { AssistantError, buildMessages, chatOllama, factsToText, weeklySummaryText, type ProjectFacts } from '../src/assistant';
+import { AssistantError, buildMessages, chatEvren, chatOllama, factsToText, weeklySummaryText, type ProjectFacts } from '../src/assistant';
 
 const facts: ProjectFacts = {
   project: { id: 2, name: '154 kV Çan–Biga ENH', employer: 'TEİAŞ' },
@@ -142,5 +142,90 @@ describe('chatOllama', () => {
     (config as any).assistantModel = '';
     await expect(chatOllama([{ role: 'user', content: 'x' }])).rejects.toBeInstanceOf(AssistantError);
     (config as any).assistantModel = 'test-model';
+  });
+});
+
+describe('chatEvren', () => {
+  let server: http.Server;
+  let lastBody: any = null;
+  let lastAuth = '';
+  let reply: (res: http.ServerResponse) => void = () => {};
+  const prev = {
+    url: config.evrenBaseUrl,
+    key: config.evrenApiKey,
+    model: config.evrenAssistantModel,
+    thinking: config.evrenThinking,
+  };
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      lastAuth = String(req.headers.authorization || '');
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        lastBody = JSON.parse(raw);
+        reply(res);
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const { port } = server.address() as any;
+    (config as any).evrenBaseUrl = `http://127.0.0.1:${port}/v1`;
+    (config as any).evrenApiKey = 'evren_llm_test_key';
+    (config as any).evrenAssistantModel = 'gemma-4-31b';
+    (config as any).evrenThinking = false;
+  });
+
+  afterAll(() => {
+    server.close();
+    (config as any).evrenBaseUrl = prev.url;
+    (config as any).evrenApiKey = prev.key;
+    (config as any).evrenAssistantModel = prev.model;
+    (config as any).evrenThinking = prev.thinking;
+  });
+
+  it('EVREN yanıtını, token ve kredi başlıklarını döndürür', async () => {
+    reply = (res) => {
+      res.setHeader('x-evren-credits-remaining', '42.5');
+      res.setHeader('x-evren-quota-weight', '2.0');
+      res.setHeader('x-evren-daily-remaining-tokens', '24999000');
+      res.end(
+        JSON.stringify({
+          model: 'google/gemma-4-31b',
+          choices: [{ message: { content: 'Bu ay 3 direk dikildi.' } }],
+          usage: {
+            prompt_tokens: 120,
+            completion_tokens: 18,
+            total_tokens: 138,
+            prompt_tokens_details: { cached_tokens: 60 },
+          },
+        })
+      );
+    };
+    const out = await chatEvren(buildMessages(facts, 'Bu ay kaç direk dikildi?'));
+    expect(out.text).toBe('Bu ay 3 direk dikildi.');
+    expect(lastAuth).toBe('Bearer evren_llm_test_key');
+    expect(lastBody).toMatchObject({ model: 'gemma-4-31b', stream: false, thinking: false });
+    expect(out.meta).toMatchObject({
+      provider: 'evren',
+      prompt_tokens: 120,
+      completion_tokens: 18,
+      cached_tokens: 60,
+      quota_weight: '2.0',
+      credits: { remaining: '42.5' },
+    });
+  });
+
+  it('terms_not_accepted hatasını 403 olarak bildirir', async () => {
+    reply = (res) => {
+      res.statusCode = 403;
+      res.end(JSON.stringify({ error: { code: 'terms_not_accepted', message: 'onay gerekli' } }));
+    };
+    await expect(chatEvren([{ role: 'user', content: 'x' }])).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('API anahtarı yoksa 503 döner', async () => {
+    (config as any).evrenApiKey = '';
+    await expect(chatEvren([{ role: 'user', content: 'x' }])).rejects.toMatchObject({ status: 503 });
+    (config as any).evrenApiKey = 'evren_llm_test_key';
   });
 });

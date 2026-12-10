@@ -400,11 +400,225 @@ export async function chatOllama(messages: { role: string; content: string }[], 
   }
 }
 
+export interface LLMUsageMeta {
+  provider: 'evren' | 'ollama';
+  model: string;
+  routed_model?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  cached_tokens?: number;
+  quota_weight?: string;
+  daily_remaining_tokens?: string;
+  credits?: Record<string, string>;
+  request_id?: string;
+  duration_ms: number;
+}
+
+export interface ChatLLMResult {
+  text: string;
+  meta: LLMUsageMeta;
+}
+
+export function activeAssistantModel(): string {
+  return config.llmProvider === 'evren' ? config.evrenAssistantModel : config.assistantModel;
+}
+
+function headerStr(headers: http.IncomingHttpHeaders, key: string): string | undefined {
+  const v = headers[key.toLowerCase()];
+  if (Array.isArray(v)) return v.join(', ');
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
+function extractEvrenHeaders(headers: http.IncomingHttpHeaders) {
+  const credits: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lk = k.toLowerCase();
+    if (lk.startsWith('x-evren-credits-')) {
+      const val = Array.isArray(v) ? v.join(', ') : String(v ?? '').trim();
+      if (val) credits[lk.replace('x-evren-credits-', '')] = val;
+    }
+  }
+  return {
+    credits: Object.keys(credits).length > 0 ? credits : undefined,
+    quota_weight: headerStr(headers, 'x-evren-quota-weight'),
+    daily_remaining_tokens: headerStr(headers, 'x-evren-daily-remaining-tokens'),
+    routed_model: headerStr(headers, 'x-evren-routed-model'),
+    request_id: headerStr(headers, 'x-request-id') || headerStr(headers, 'x-evren-request-id'),
+  };
+}
+
+/** EVREN LLM API (OpenAI uyumlu /v1/chat/completions) çağrısı. */
+export async function chatEvren(
+  messages: { role: string; content: string }[],
+  opts: { numPredict?: number; model?: string } = {}
+): Promise<ChatLLMResult> {
+  if (!config.evrenApiKey) {
+    throw new AssistantError('EVREN API anahtarı tanımlı değil (EVREN_API_KEY).', 503);
+  }
+  const model = (opts.model || config.evrenAssistantModel || '').trim();
+  if (!model) {
+    throw new AssistantError('Asistan kapalı (EVREN_ASSISTANT_MODEL boş).', 503);
+  }
+
+  const maxTokens = config.evrenThinking
+    ? Math.max(2048, opts.numPredict ?? 4096)
+    : (opts.numPredict ?? 600);
+
+  const payload: Record<string, unknown> = {
+    model,
+    messages,
+    stream: false,
+    temperature: 0.1,
+    max_tokens: maxTokens,
+    thinking: config.evrenThinking,
+  };
+  const body = Buffer.from(JSON.stringify(payload));
+  const url = new URL(`${config.evrenBaseUrl}/chat/completions`);
+  const lib = url.protocol === 'https:' ? https : http;
+  const startedAt = Date.now();
+
+  const sendOnce = () =>
+    new Promise<{ status: number; headers: http.IncomingHttpHeaders; raw: string }>((resolve, reject) => {
+      const req = lib.request(
+        {
+          hostname: url.hostname,
+          port: url.port || (url.protocol === 'https:' ? 443 : 80),
+          path: url.pathname + url.search,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': body.length,
+            Authorization: `Bearer ${config.evrenApiKey}`,
+          },
+          timeout: config.assistantTimeoutMs,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            resolve({
+              status: res.statusCode || 500,
+              headers: res.headers,
+              raw: Buffer.concat(chunks).toString('utf8'),
+            });
+          });
+        }
+      );
+      req.on('timeout', () => req.destroy(new AssistantError('EVREN asistan zaman aşımına uğradı.', 504)));
+      req.on('error', (e: any) =>
+        reject(e instanceof AssistantError ? e : new AssistantError('EVREN LLM API servisine ulaşılamadı.', 503))
+      );
+      req.write(body);
+      req.end();
+    });
+
+  let resp = await sendOnce();
+  if ((resp.status === 429 || resp.status === 503) && resp.headers['retry-after']) {
+    const waitSec = Math.min(10, Math.max(1, Number(resp.headers['retry-after']) || 2));
+    await new Promise((r) => setTimeout(r, waitSec * 1000));
+    resp = await sendOnce();
+  }
+
+  let data: any = null;
+  try {
+    data = JSON.parse(resp.raw);
+  } catch {
+    // aşağıda durum koduna göre işlenir
+  }
+
+  if (resp.status >= 400) {
+    const code = String(data?.error?.code || '');
+    const msg = String(data?.error?.message || '');
+    if (resp.status === 401) throw new AssistantError('EVREN API anahtarı geçersiz veya eksik.', 502);
+    if (resp.status === 402 || code === 'insufficient_credits') {
+      throw new AssistantError(`EVREN kredi bakiyesi yetersiz. ${msg}`.trim(), 402);
+    }
+    if (resp.status === 403 && code === 'terms_not_accepted') {
+      throw new AssistantError('EVREN kullanım şartları onaylanmamış (POST /v1/terms/accept gerekli).', 403);
+    }
+    if (resp.status === 404) {
+      throw new AssistantError(`EVREN modeli bulunamadı: ${model}`, 502);
+    }
+    if (resp.status === 429) {
+      throw new AssistantError('EVREN hız/kota sınırı aşıldı, biraz sonra tekrar deneyin.', 429);
+    }
+    if (resp.status === 503) {
+      throw new AssistantError('EVREN servisi şu an yoğun, biraz sonra tekrar deneyin.', 503);
+    }
+    throw new AssistantError(`EVREN HTTP ${resp.status}${msg ? `: ${msg}` : ''}`, 502);
+  }
+
+  if (!data) throw new AssistantError('EVREN yanıtı okunamadı.');
+
+  let text = String(data?.choices?.[0]?.message?.content || '').trim();
+  text = text.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trim();
+  if (!text) throw new AssistantError('EVREN boş cevap döndü.');
+
+  const evHeaders = extractEvrenHeaders(resp.headers);
+  const usage = data?.usage || {};
+  const cachedTokens =
+    usage?.prompt_tokens_details?.cached_tokens ??
+    usage?.cached_tokens ??
+    undefined;
+
+  const meta: LLMUsageMeta = {
+    provider: 'evren',
+    model: String(data?.model || model),
+    routed_model: evHeaders.routed_model,
+    prompt_tokens: typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : undefined,
+    completion_tokens: typeof usage.completion_tokens === 'number' ? usage.completion_tokens : undefined,
+    total_tokens: typeof usage.total_tokens === 'number' ? usage.total_tokens : undefined,
+    cached_tokens: typeof cachedTokens === 'number' ? cachedTokens : undefined,
+    quota_weight: evHeaders.quota_weight,
+    daily_remaining_tokens: evHeaders.daily_remaining_tokens,
+    credits: evHeaders.credits,
+    request_id: evHeaders.request_id,
+    duration_ms: Date.now() - startedAt,
+  };
+
+  console.log(
+    `[PTYP asistan][EVREN] model=${meta.routed_model || meta.model} ` +
+      `tokens=${meta.prompt_tokens ?? '?'}/${meta.completion_tokens ?? '?'}/${meta.total_tokens ?? '?'} ` +
+      `cached=${meta.cached_tokens ?? 0} weight=${meta.quota_weight ?? '-'} ` +
+      `credits=${meta.credits ? JSON.stringify(meta.credits) : '-'} ` +
+      `remaining_tokens=${meta.daily_remaining_tokens ?? '-'} ms=${meta.duration_ms}`
+  );
+
+  return { text, meta };
+}
+
+/** Yapılandırılmış sağlayıcıya (EVREN veya Ollama) sohbet çağrısı yapar. */
+export async function chatLLM(
+  messages: { role: string; content: string }[],
+  opts: { numPredict?: number } = {}
+): Promise<ChatLLMResult> {
+  if (config.llmProvider === 'evren') {
+    return chatEvren(messages, opts);
+  }
+  const startedAt = Date.now();
+  const text = await chatOllama(messages, opts);
+  return {
+    text,
+    meta: {
+      provider: 'ollama',
+      model: config.assistantModel,
+      duration_ms: Date.now() - startedAt,
+    },
+  };
+}
+
 export async function askAssistant(projectId: number, question: string) {
   const q = String(question || '').trim();
   if (!q) throw new AssistantError('Bir soru yazın.', 400);
   const facts = await collectFacts(projectId);
   if (!facts) throw new AssistantError('Proje bulunamadı.', 404);
-  const answer = await chatOllama(buildMessages(facts, q));
-  return { answer, model: config.assistantModel, facts_text: factsToText(facts) };
+  const { text: answer, meta } = await chatLLM(buildMessages(facts, q));
+  return {
+    answer,
+    model: meta.routed_model || meta.model,
+    provider: meta.provider,
+    usage: meta,
+    facts_text: factsToText(facts),
+  };
 }

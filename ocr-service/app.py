@@ -45,6 +45,29 @@ from PIL import Image
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [OCR] %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("ocr")
 
+
+def _load_dotenv_if_present() -> None:
+    """Yerel geliştirmede ocr-service/.env ve ../server/.env dosyalarındaki eksik env değişkenlerini yükler."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here / ".env", here.parent / "server" / ".env"):
+        if not candidate.is_file():
+            continue
+        try:
+            for raw_line in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k] = v
+        except Exception:
+            pass
+
+
+_load_dotenv_if_present()
+
 app = FastAPI(title="PTYP OCR Servisi", version="2.1.0")
 
 # Güvenlik sınırları: iç kimlik doğrulama, dosya/sayfa üst sınırı ve Pillow decompression-bomb koruması
@@ -63,6 +86,13 @@ async def verify_internal_token(request: Request, call_next):
             return JSONResponse(status_code=401, content={"error": "Yetkisiz OCR isteği."})
     return await call_next(request)
 
+EVREN_BASE_URL = os.environ.get("EVREN_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1").rstrip("/")
+EVREN_API_KEY = os.environ.get("EVREN_API_KEY", "").strip()
+LLM_PROVIDER = (os.environ.get("LLM_PROVIDER") or ("evren" if EVREN_API_KEY else "ollama")).strip().lower()
+EVREN_VISION_MODEL = os.environ.get("EVREN_VISION_MODEL", "gemma-4-31b").strip()
+EVREN_POLE_MODEL = os.environ.get("EVREN_POLE_MODEL", "gemma-4-31b").strip()
+EVREN_THINKING = os.environ.get("EVREN_THINKING", "0").strip().lower() in ("1", "true")
+
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 VISION_MODEL = os.environ.get("VISION_MODEL", "paddleocr-vl")
 POLE_CLASSIFY_MODEL = os.environ.get("POLE_CLASSIFY_MODEL", "ptyp-ai")
@@ -72,8 +102,9 @@ OLLAMA_ATTEMPTS = int(os.environ.get("OLLAMA_ATTEMPTS", "2"))
 OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", "240"))
 OLLAMA_NUM_THREADS = int(os.environ.get("OLLAMA_NUM_THREADS", "8"))
 OLLAMA_KEEP_ALIVE = os.environ.get("OLLAMA_KEEP_ALIVE", "30m")
-# Aynı anda Ollama'ya gönderilecek bant isteği (OLLAMA_NUM_PARALLEL ile uyumlu tutun)
-OCR_CONCURRENCY = max(1, int(os.environ.get("OCR_CONCURRENCY", "1")))
+# Aynı anda gönderilecek bant isteği (EVREN'de varsayılan 3, Ollama'da 1)
+_default_conc = "3" if LLM_PROVIDER == "evren" else "1"
+OCR_CONCURRENCY = max(1, int(os.environ.get("OCR_CONCURRENCY", _default_conc)))
 # PDF render ölçeği (taban ölçek; düşük çözünürlüklü sayfalarda otomatik yükseltilir)
 PDF_SCALE = float(os.environ.get("PDF_SCALE", "2.5"))
 # Düşük çözünürlüklü görüntülerin OCR öncesi büyütüleceği hedef uzun kenar (piksel)
@@ -668,10 +699,135 @@ async def _close_client():
         await _client.aclose()
 
 
+def _b64_to_data_uri(b64_str: str) -> str:
+    if b64_str.startswith("data:"):
+        return b64_str
+    mime = "image/png" if b64_str.startswith("iVBOR") else "image/jpeg"
+    return f"data:{mime};base64,{b64_str}"
+
+
+def _clean_vlm_text(resp: str) -> str:
+    resp = (resp or "").strip()
+    if "<think>" in resp:
+        resp = re.sub(r"<think>.*?(?:</think>|$)", "", resp, flags=re.S).strip()
+    if "<fcel>" in resp or "<nl>" in resp or "<ecel>" in resp:
+        resp = resp.replace("<nl>", "\n")
+        resp = re.sub(r"<(?:f|e|l|u|x)cel>", " | ", resp)
+        resp = "\n".join(
+            re.sub(r"\s*\|\s*", " | ", ln).strip(" |")
+            for ln in resp.splitlines()
+            if ln.strip()
+        )
+    return resp
+
+
+async def _evren_vision_chat(
+    images_b64: list[str],
+    prompt: str,
+    max_tokens: int,
+    model: str | None = None,
+    timeout: int | None = None,
+) -> tuple[str | None, dict]:
+    """EVREN LLM API (/v1/chat/completions) üzerinden görsel + metin çağrısı."""
+    if not EVREN_API_KEY:
+        log.warning("EVREN_API_KEY tanımlı değil.")
+        return None, {"error": "EVREN_API_KEY tanımlı değil."}
+    use_model = (model or EVREN_VISION_MODEL or "gemma-4-31b").strip()
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    for img_b64 in images_b64:
+        content.append({"type": "image_url", "image_url": {"url": _b64_to_data_uri(img_b64)}})
+
+    payload = {
+        "model": use_model,
+        "messages": [{"role": "user", "content": content}],
+        "stream": False,
+        "temperature": 0,
+        "seed": 42,
+        "max_tokens": max(2048, max_tokens) if EVREN_THINKING else max_tokens,
+        "thinking": EVREN_THINKING,
+    }
+    headers = {
+        "Authorization": f"Bearer {EVREN_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    t0 = time.monotonic()
+    last_err = ""
+    attempts = max(1, min(3, OLLAMA_ATTEMPTS if OLLAMA_ATTEMPTS > 0 else 2))
+    for attempt in range(attempts):
+        try:
+            r = await _http().post(
+                f"{EVREN_BASE_URL}/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=timeout or min(120, OLLAMA_TIMEOUT),
+            )
+            if r.status_code == 200:
+                data = r.json()
+                raw = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+                cleaned = _clean_vlm_text(raw)
+                usage = data.get("usage") or {}
+                cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or usage.get("cached_tokens") or 0
+                credits = {
+                    k[len("x-evren-credits-"):]: v
+                    for k, v in r.headers.items()
+                    if k.lower().startswith("x-evren-credits-")
+                }
+                meta = {
+                    "provider": "evren",
+                    "model": data.get("model") or use_model,
+                    "routed_model": r.headers.get("x-evren-routed-model"),
+                    "prompt_tokens": usage.get("prompt_tokens"),
+                    "completion_tokens": usage.get("completion_tokens"),
+                    "total_tokens": usage.get("total_tokens"),
+                    "cached_tokens": cached,
+                    "quota_weight": r.headers.get("x-evren-quota-weight"),
+                    "daily_remaining_tokens": r.headers.get("x-evren-daily-remaining-tokens"),
+                    "credits": credits or None,
+                    "request_id": r.headers.get("x-request-id") or r.headers.get("x-evren-request-id"),
+                    "duration_ms": int((time.monotonic() - t0) * 1000),
+                }
+                log.info(
+                    "[EVREN] model=%s tokens=%s/%s/%s cached=%s weight=%s credits=%s remaining=%s ms=%d",
+                    meta["routed_model"] or meta["model"],
+                    meta["prompt_tokens"],
+                    meta["completion_tokens"],
+                    meta["total_tokens"],
+                    meta["cached_tokens"],
+                    meta["quota_weight"] or "-",
+                    json.dumps(credits, ensure_ascii=False) if credits else "-",
+                    meta["daily_remaining_tokens"] or "-",
+                    meta["duration_ms"],
+                )
+                return (cleaned or None), meta
+            err_body = ""
+            try:
+                err_json = r.json()
+                err_code = (err_json.get("error") or {}).get("code", "")
+                err_msg = (err_json.get("error") or {}).get("message", "")
+                err_body = f"{err_code}: {err_msg}".strip(": ")
+            except Exception:
+                err_body = r.text[:200]
+            last_err = f"HTTP {r.status_code} ({err_body})" if err_body else f"HTTP {r.status_code}"
+            if r.status_code in (400, 401, 402, 403, 404, 413, 422):
+                log.warning("EVREN vision hatası (tekrar denenmeyecek): %s", last_err)
+                return None, {"error": last_err, "status": r.status_code}
+            if r.status_code in (429, 503) and attempt + 1 < attempts:
+                wait_s = min(10.0, max(1.0, float(r.headers.get("retry-after") or (2 * (attempt + 1)))))
+                await asyncio.sleep(wait_s)
+                continue
+        except Exception as e:
+            last_err = str(e) or e.__class__.__name__
+        if attempt + 1 < attempts:
+            await asyncio.sleep(2 * (attempt + 1))
+    log.warning("EVREN vision başarısız (%d): %s", attempts, last_err)
+    return None, {"error": last_err}
+
+
 async def glm_read(images_b64: list[str], prompt: str, num_predict: int, timeout: int | None = None) -> str | None:
-    """GLM-OCR'a tek seferlik soru. Başarısızsa None.
-    Örnekleme deterministik (temperature 0, top_k 1, sabit seed) → aynı belge
-    her yüklemede aynı sonucu verir."""
+    """VLM/OCR'a tek seferlik soru. LLM_PROVIDER=evren ise EVREN API, değilse yerel Ollama."""
+    if LLM_PROVIDER == "evren":
+        text, _meta = await _evren_vision_chat(images_b64, prompt, num_predict, model=EVREN_VISION_MODEL, timeout=timeout)
+        return text
     if OLLAMA_ATTEMPTS <= 0:
         return None
     last_err = ""
@@ -2489,8 +2645,12 @@ async def ocr_page_glm(
 def health():
     return {
         "status": "ok",
+        "provider": LLM_PROVIDER,
+        "evren_configured": bool(EVREN_API_KEY),
+        "evren_vision_model": EVREN_VISION_MODEL,
+        "evren_pole_model": EVREN_POLE_MODEL,
         "ollama": OLLAMA_URL,
-        "vision_model": VISION_MODEL,
+        "vision_model": EVREN_VISION_MODEL if LLM_PROVIDER == "evren" else VISION_MODEL,
         "concurrency": OCR_CONCURRENCY,
     }
 
@@ -2937,36 +3097,45 @@ async def classify_pole_photo_endpoint(
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     b64 = await asyncio.to_thread(encode_b64, rgb, 768, ".jpg")
 
-    async with _ocr_lock:
-        try:
-            r = await _http().post(
-                f"{OLLAMA_URL}/api/generate",
-                json={
-                    "model": POLE_CLASSIFY_MODEL,
-                    "prompt": POLE_CLASSIFY_PROMPT,
-                    "images": [b64],
-                    "stream": False,
-                    "think": False,
-                    "keep_alive": OLLAMA_KEEP_ALIVE,
-                    "options": {
-                        "num_ctx": 1536,
-                        "num_batch": 512,
-                        "num_thread": OLLAMA_NUM_THREADS,
-                        "num_predict": 220,
-                        "temperature": 0,
-                        "top_k": 1,
-                        "seed": 42,
+    used_model = EVREN_POLE_MODEL if LLM_PROVIDER == "evren" else POLE_CLASSIFY_MODEL
+    usage_meta: dict | None = None
+    if LLM_PROVIDER == "evren":
+        raw_resp, meta = await _evren_vision_chat([b64], POLE_CLASSIFY_PROMPT, 300, model=EVREN_POLE_MODEL, timeout=120)
+        if not raw_resp:
+            return JSONResponse(status_code=502, content={"error": f"EVREN VLM hatası: {meta.get('error', 'yanıt alınamadı')}"})
+        usage_meta = meta
+    else:
+        async with _ocr_lock:
+            try:
+                r = await _http().post(
+                    f"{OLLAMA_URL}/api/generate",
+                    json={
+                        "model": POLE_CLASSIFY_MODEL,
+                        "prompt": POLE_CLASSIFY_PROMPT,
+                        "images": [b64],
+                        "stream": False,
+                        "think": False,
+                        "keep_alive": OLLAMA_KEEP_ALIVE,
+                        "options": {
+                            "num_ctx": 1536,
+                            "num_batch": 512,
+                            "num_thread": OLLAMA_NUM_THREADS,
+                            "num_predict": 220,
+                            "temperature": 0,
+                            "top_k": 1,
+                            "seed": 42,
+                        },
                     },
-                },
-                timeout=180,
-            )
-        except Exception as e:
-            return JSONResponse(status_code=502, content={"error": f"VLM bağlantı hatası: {e}"})
+                    timeout=180,
+                )
+            except Exception as e:
+                return JSONResponse(status_code=502, content={"error": f"VLM bağlantı hatası: {e}"})
 
-    if r.status_code != 200:
-        return JSONResponse(status_code=502, content={"error": f"VLM HTTP {r.status_code}"})
+        if r.status_code != 200:
+            return JSONResponse(status_code=502, content={"error": f"VLM HTTP {r.status_code}"})
 
-    raw_resp = (r.json().get("response") or "").strip()
+        raw_resp = (r.json().get("response") or "").strip()
+
     parsed = _extract_json_obj(raw_resp)
     if not parsed:
         return JSONResponse(status_code=502, content={"error": "VLM JSON ayrıştırılamadı", "raw": raw_resp[:300]})
@@ -2981,8 +3150,9 @@ async def classify_pole_photo_endpoint(
     ds = str(parsed.get("detected_stage") or "other").strip().lower()
     ins = str(parsed.get("insulator_orientation") or "none").strip().lower()
 
-    return {
-        "model": POLE_CLASSIFY_MODEL,
+    result = {
+        "provider": LLM_PROVIDER,
+        "model": used_model,
         "structure_type": st if st in valid_struct else "unknown",
         "pole_function": fn if fn in valid_func else "unknown",
         "detected_stage": ds if ds in valid_stage else "other",
@@ -2995,6 +3165,9 @@ async def classify_pole_photo_endpoint(
         "expected_function": expected_function,
         "claimed_stage": claimed_stage,
     }
+    if usage_meta:
+        result["usage"] = usage_meta
+    return result
 
 
 POLE_PLATE_PROMPT = (
@@ -3030,6 +3203,9 @@ def parse_plate_response(raw: str | None) -> dict:
 
 
 async def _vlm_generate(model: str, prompt: str, b64: str, num_predict: int) -> str | None:
+    if LLM_PROVIDER == "evren":
+        text, _meta = await _evren_vision_chat([b64], prompt, num_predict, model=EVREN_POLE_MODEL, timeout=120)
+        return text
     try:
         r = await _http().post(
             f"{OLLAMA_URL}/api/generate",
@@ -3076,14 +3252,21 @@ async def read_pole_plate_endpoint(file: UploadFile = File(...)):
     # Levha küçük olur: sınıflandırmadan daha yüksek çözünürlük gönder
     b64 = await asyncio.to_thread(encode_b64, rgb, 1280, ".jpg")
 
-    model = POLE_CLASSIFY_MODEL
-    async with _ocr_lock:
-        raw = await _vlm_generate(POLE_CLASSIFY_MODEL, POLE_PLATE_PROMPT, b64, 200)
+    model = EVREN_POLE_MODEL if LLM_PROVIDER == "evren" else POLE_CLASSIFY_MODEL
+    if LLM_PROVIDER == "evren":
+        raw = await _vlm_generate(EVREN_POLE_MODEL, POLE_PLATE_PROMPT, b64, 240)
         if raw is None:
-            model = VISION_MODEL
-            raw = await glm_read([b64], PLATE_TEXT_PROMPT, 160, timeout=180)
+            model = EVREN_VISION_MODEL
+            raw = await glm_read([b64], PLATE_TEXT_PROMPT, 180, timeout=120)
+    else:
+        async with _ocr_lock:
+            raw = await _vlm_generate(POLE_CLASSIFY_MODEL, POLE_PLATE_PROMPT, b64, 200)
+            if raw is None:
+                model = VISION_MODEL
+                raw = await glm_read([b64], PLATE_TEXT_PROMPT, 160, timeout=180)
     if raw is None:
         return JSONResponse(status_code=502, content={"error": "Levha okunamadı (VLM/OCR modeline ulaşılamadı)."})
     out = parse_plate_response(raw)
+    out["provider"] = LLM_PROVIDER
     out["model"] = model
     return out

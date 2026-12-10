@@ -72,6 +72,15 @@ export const config = {
   // Montaj rüzgar eşikleri (m/s, 10 m ortalama rüzgar; hamle için 1,5 katı uygulanır)
   windCautionMs: Number(process.env.WIND_CAUTION_MS ?? 8),
   windStopMs: Number(process.env.WIND_STOP_MS ?? 12),
+  // Yapay zekâ asistanı sağlayıcısı: 'evren' (SSB EVREN LLM API) veya 'ollama' (yerel)
+  // EVREN_API_KEY tanımlıysa ve LLM_PROVIDER açıkça belirtilmemişse otomatik 'evren' kullanılır.
+  llmProvider: (
+    process.env.LLM_PROVIDER || (process.env.EVREN_API_KEY ? 'evren' : 'ollama')
+  ).trim().toLowerCase() as 'evren' | 'ollama',
+  evrenBaseUrl: (process.env.EVREN_BASE_URL || 'https://evren-llmapi.ssyz.org.tr/v1').replace(/\/$/, ''),
+  evrenApiKey: (process.env.EVREN_API_KEY || '').trim(),
+  evrenAssistantModel: (process.env.EVREN_ASSISTANT_MODEL || 'gemma-4-31b').trim(),
+  evrenThinking: process.env.EVREN_THINKING === 'true' || process.env.EVREN_THINKING === '1',
   // Yerel yapay zekâ asistanı (Ollama). ASSISTANT_MODEL boş = soru-cevap kapalı (özetler yine çalışır)
   ollamaUrl: (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, ''),
   assistantModel: (process.env.ASSISTANT_MODEL ?? 'ptyp-ai').trim(),
