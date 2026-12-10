@@ -102,8 +102,8 @@ OLLAMA_ATTEMPTS = int(os.environ.get("OLLAMA_ATTEMPTS", "2"))
 OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", "240"))
 OLLAMA_NUM_THREADS = int(os.environ.get("OLLAMA_NUM_THREADS", "8"))
 OLLAMA_KEEP_ALIVE = os.environ.get("OLLAMA_KEEP_ALIVE", "30m")
-# Aynı anda gönderilecek bant isteği (EVREN'de varsayılan 3, Ollama'da 1)
-_default_conc = "3" if LLM_PROVIDER == "evren" else "1"
+# Aynı anda gönderilecek bant isteği (EVREN yoğun saatte fair-share 2; Ollama'da 1)
+_default_conc = "2" if LLM_PROVIDER == "evren" else "1"
 OCR_CONCURRENCY = max(1, int(os.environ.get("OCR_CONCURRENCY", _default_conc)))
 # PDF render ölçeği (taban ölçek; düşük çözünürlüklü sayfalarda otomatik yükseltilir)
 PDF_SCALE = float(os.environ.get("PDF_SCALE", "2.5"))
@@ -2858,9 +2858,10 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
                     await ocr_page_indra(original, deskew=False)
                 ) if INDRA_ENABLED else ([], [], [], [], [], 0)
                 indra_valid = sum(1 for _, r in indra_rows if len(r) >= 3)
-                # yön=auto iken Indra yeterli satır bulamazsa (örn. yan taranmış DTL), VLM'e düşmeden 90°/270° dene
+                # yön=auto iken Indra yeterli satır bulamazsa (örn. 180° ters çevrilmiş veya yan taranmış DTL),
+                # VLM'e düşmeden önce 180° (ters yatay), ardından 90° ve 270° dene
                 if INDRA_ENABLED and indra_valid < INDRA_MIN_ROWS and rot_arg not in ("0", "90", "180", "270"):
-                    for deg in (90, 270):
+                    for deg in (180, 90, 270):
                         if await request.is_disconnected():
                             return JSONResponse(status_code=499, content={"error": "İstemci bağlantıyı kapattı"})
                         alt_oriented = await asyncio.to_thread(rotate_page_orthogonal, oriented, deg)
