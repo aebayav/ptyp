@@ -1,13 +1,13 @@
 // Keşif (BOQ) modülü: DTL verisinden otomatik keşif kalemleri üretir,
 // düzenlenebilir kalem listesi saklar ve Excel dışa aktarımı yapar.
 import { Router, Request, Response } from 'express';
-import * as XLSX from 'xlsx';
 import { pool } from '../db';
 import { requireAuth, requireRole } from '../auth';
 import { DtlHeader, DtlRow } from '../dtl-parser';
 import { normalizeTowerType } from '../tower-types';
 import { AssistantError } from '../assistant';
 import { generateAiKesifPreview } from '../ai-generators';
+import { buildKesifWorkbookBuffer } from '../kesif-excel';
 
 const router = Router();
 
@@ -330,87 +330,20 @@ router.get('/:id/export', async (req: Request, res: Response) => {
   }
 
   const projName = proj.rows[0].name;
-  const info: (string | number)[][] = [
-    ['Proje', projName],
-    ['Hat', header.line_name || header.title || ''],
-    ['Gerilim', header.voltage_kv || ''],
-    ['İletken', header.conductor || ''],
-    ['Kaynak Belge', dtl.rows[0]?.file_name || ''],
-    ['Üretim Tarihi', dtl.rows[0]?.updated_at ? new Date(dtl.rows[0].updated_at).toLocaleString('tr-TR') : ''],
-    ['Notlar', header.notes || ''],
-  ];
-
-  const itemRows: (string | number)[][] = [
-    ['Sıra', 'İş Kalemi', 'Birim', 'Miktar', 'Birim Fiyat (₺)', 'Tutar (₺)', 'Not'],
-  ];
-  let total = 0;
-  items.forEach((it: any, i: number) => {
-    const qty = Number(it.qty) || 0;
-    const price = Number(it.unit_price) || 0;
-    const amount = qty * price;
-    total += amount;
-    itemRows.push([i + 1, it.item_name, it.unit, qty, price, round3(amount), it.notes]);
+  const buf = await buildKesifWorkbookBuffer({
+    projectName: projName,
+    header,
+    fileName: dtl.rows[0]?.file_name || null,
+    updatedAt: dtl.rows[0]?.updated_at || null,
+    items: items.map((it: any) => ({
+      item_name: String(it.item_name || ''),
+      unit: String(it.unit || 'adet'),
+      qty: Number(it.qty) || 0,
+      unit_price: Number(it.unit_price) || 0,
+      notes: String(it.notes || ''),
+    })),
+    dtlRows: rows,
   });
-  itemRows.push(['', 'TOPLAM', '', '', '', round3(total), '']);
-
-  const keşifSheet = XLSX.utils.aoa_to_sheet([...info, [], ...itemRows]);
-  keşifSheet['!cols'] = [{ wch: 14 }, { wch: 46 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 50 }];
-
-  const dtlRowsData: (string | number | null)[][] = [
-    [
-      'Sıra',
-      'Direk No',
-      'Direk Tipi',
-      'Okunan (ham)',
-      'Fonksiyon',
-      'İstasyon',
-      'Ara Mesafe (m)',
-      'Rüzgar Açıklığı',
-      'Ağırlık Açıklığı',
-      'Hat Açısı (grad)',
-      'Geçiş',
-      'X (E)',
-      'Y (N)',
-      'Zemin Kotu',
-      'İzolatör Seti',
-      'İzolatör Adedi',
-      'Buz Bölgesi',
-      'Notlar',
-    ],
-  ];
-  rows.forEach((r: DtlRow, i: number) => {
-    dtlRowsData.push([
-      i + 1,
-      r.pole,
-      r.tower_type,
-      r.tower_type_raw || '',
-      r.function,
-      r.station_text,
-      r.span_m,
-      r.wind_span_m,
-      r.weight_span_m,
-      r.line_angle_grad,
-      r.crossing,
-      r.easting,
-      r.northing,
-      r.ground_elev_m,
-      r.insulator_set,
-      r.insulator_count,
-      r.ice_zone,
-      r.remarks,
-    ]);
-  });
-  const dtlSheet = XLSX.utils.aoa_to_sheet(dtlRowsData);
-  dtlSheet['!cols'] = [
-    { wch: 6 }, { wch: 9 }, { wch: 12 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 13 }, { wch: 12 },
-    { wch: 12 }, { wch: 11 }, { wch: 22 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 11 },
-    { wch: 11 }, { wch: 10 }, { wch: 24 },
-  ];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, keşifSheet, 'Keşif Özeti');
-  XLSX.utils.book_append_sheet(wb, dtlSheet, 'DTL');
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   res.setHeader(
     'Content-Type',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
