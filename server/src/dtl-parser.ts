@@ -52,16 +52,17 @@ const HEADER_PAT =
   /(?:TOWER\s+NO|WIND\s+SPAN|WEIGHT\s+SPAN|INSULATOR|ARA\s+MESAFE|FONKS.YON|Tek\s+Ask|direklerin\s+ara|\(1\)\s*\(2\)|MAX\s+TOWER|S\.I\.NO\.)/i;
 
 const CENTER_RE =
-  /(?:(?<func>\b(?:KD|KT|BD|N|D|T|A|B|C)\b)\s+)?(?:(?<pole2>(?:(?:MEV\.?\s*)?(?:D|DP|PB|DM)[.-]?\s*)?\d{1,3}(?:\s*\([A-Z0-9]+\))?)\s+)?(?<ttype>\b(?:C?P[A-F](?:\d|H)?(?:\([A-Z0-9]+\))?|[1-4]P[A-F]\d?(?:\([A-Z0-9]+\))?|2F[SN]\d?|[1-4][A-Z]\d?|(?:K|G|T|D|N|PB|PA|PC|PD|PE|PF)[-./]?\d{1,3}))\s+(?<height>\d{1,2}(?:\.\d)?)(?:\s+(?<body_ext>[+-]?\d{1,2})(?!\.\d)\b)?/i;
+  /(?:(?<func>\b(?:KD|KT|BD|N|D|T|A|B|C)\b)\s+)?(?:(?<pole2>(?:(?:MEV\.?\s*)?(?:D|DP|PB|DM)[.-]?\s*)?\d{1,3}(?:\s*\([A-Z0-9]+\))?)\s+)?(?<ttype>\b(?:C?P[A-F](?:\d|H)?(?:\([A-Z0-9]+\))?|CP[1-6](?:\([A-Z0-9]+\))?|[1-4]P[A-F]\d?(?:\([A-Z0-9]+\))?|2F[SN]\d?|[1-4][A-Z]\d?|(?:K|G|T|D|N|PB|PA|PC|PD|PE|PF)[-./]?\d{1,3}))\s+(?<height>[+-]?\d{1,2}(?:\.\d)?)(?:\s+(?<body_ext>[+-]?\d{1,2})(?!\.\d)\b)?/i;
 
 function normalizeTowerTypeTokens(s: string): string {
   let out = s.replace(
-    /\b(C?P[A-F][0-9IilT\]):H]?|[1-4]P[A-F][0-9IilT\]):]?|2F[SN][0-9IilT\]):]?)\(([NS])\b(?!\))/gi,
+    /\b(C?P[A-F][0-9IilT\]):H]?|CP[1-6IilT\]):]|[1-4]P[A-F][0-9IilT\]):]?|2F[SN][0-9IilT\]):]?)\(([NS])\b(?!\))/gi,
     '$1($2)'
   );
   out = out.replace(/\bCPEH\b/gi, 'CPFH');
+  out = out.replace(/\bP4[1IilT\]):]?\b/g, 'PA1');
   out = out.replace(/\bPE[1IilT\]):]?\s*\(N\)/gi, 'PF1(N)');
-  out = out.replace(/\b(C?P[A-F]|[1-4]P[A-F]|2F[SN])[IilT\]):](?=\b|\(|$|\s)/g, '$11');
+  out = out.replace(/\b(C?P[A-F]|CP|[1-4]P[A-F]|2F[SN])[IilT\]):!|](?=\b|\(|$|\s)/g, '$11');
   return out;
 }
 

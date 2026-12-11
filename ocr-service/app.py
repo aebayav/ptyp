@@ -1022,28 +1022,30 @@ DTL_HEADER_PAT = re.compile(
 DTL_CENTER_RE = re.compile(
     r"(?i)(?:(?P<func>\b(?:KD|KT|BD|N|D|T|A|B|C)\b)\s+)?"
     r"(?:(?P<pole2>(?:(?:MEV\.?\s*)?(?:D|DP|PB|DM)[.-]?\s*)?\d{1,3}(?:\s*\([A-Z0-9]+\))?)\s+)?"
-    r"(?P<ttype>\b(?:C?P[A-F](?:\d|H)?(?:\([A-Z0-9]+\))?|[1-4]P[A-F]\d?(?:\([A-Z0-9]+\))?|2F[SN]\d?|[1-4][A-Z]\d?|(?:K|G|T|D|N|PB|PA|PC|PD|PE|PF)[-./]?\d{1,3}))\s+"
-    r"(?P<height>\d{1,2}(?:\.\d)?)"
+    r"(?P<ttype>\b(?:C?P[A-F](?:\d|H)?(?:\([A-Z0-9]+\))?|CP[1-6](?:\([A-Z0-9]+\))?|[1-4]P[A-F]\d?(?:\([A-Z0-9]+\))?|2F[SN]\d?|[1-4][A-Z]\d?|(?:K|G|T|D|N|PB|PA|PC|PD|PE|PF)[-./]?\d{1,3}))\s+"
+    r"(?P<height>[+-]?\d{1,2}(?:\.\d)?)"
     r"(?:\s+(?P<body_ext>[+-]?\d{1,2})(?!\.\d)\b)?"
 )
 
 
 def _normalize_ttype_tokens(s: str) -> str:
     """Indra/GLM OCR kaynaklı direk tipi harf-rakam karışıklıklarını (PAI→PA1, PBI→PB1,
-    PFl(N)→PF1(N), PEI(N)→PF1(N), 2FNI→2FN1, 3PBI→3PB1, CPEH(N→CPFH(N), PF]→PF1,
-    PSI→PB1, 'PB 1 26'→'PB1 26' vb.) onarır."""
+    P41→PA1, CPI→CP1, PFl(N)→PF1(N), PEI(N)→PF1(N), 2FNI→2FN1, 3PBI→3PB1, CPEH(N→CPFH(N),
+    PF]→PF1, PSI→PB1, 'PB 1 26'→'PB1 26' vb.) onarır."""
     s = re.sub(
-        r"\b(C?P[A-F][0-9IilT\]\):H]?|[1-4]P[A-F][0-9IilT\]\):]?|2F[SN][0-9IilT\]\):]?)\(([NS])\b(?!\))",
+        r"\b(C?P[A-F][0-9IilT\]\):H]?|CP[1-6IilT\]\):]|[1-4]P[A-F][0-9IilT\]\):]?|2F[SN][0-9IilT\]\):]?)\(([NS])\b(?!\))",
         r"\1(\2)",
         s,
         flags=re.I,
     )
     s = re.sub(r"\bCPEH\b", "CPFH", s, flags=re.I)
+    s = re.sub(r"\bP4[1IilT\]\):]?\b", "PA1", s)
     s = re.sub(r"\bPS[1IilT\]\):]?\b", "PB1", s, flags=re.I)
     s = re.sub(r"\bPE[1IilT\]\):]?\s*\(N\)", "PF1(N)", s, flags=re.I)
-    s = re.sub(r"\b(C?P[A-F]|[1-4]P[A-F]|2F[SN])[IilT\]\):](?=\b|\(|$|\s)", r"\g<1>1", s)
-    # Düşük çözünürlükte direk tipi ile alt-seri rakamı arasına boşluk girmesi: "PB 1 26" → "PB1 26"
+    s = re.sub(r"\b(C?P[A-F]|CP|[1-4]P[A-F]|2F[SN])[IilT\]\):!|](?=\b|\(|$|\s)", r"\g<1>1", s)
+    # Düşük çözünürlükte direk tipi ile alt-seri rakamı arasına boşluk girmesi: "PB 1 26" → "PB1 26", "CP 3 +6" → "CP3 +6"
     s = re.sub(r"\b(C?P[A-F]|[1-4]P[A-F]|2F[SN])\s+([12])\s+(?=[1-5]\d\b)", r"\1\2 ", s, flags=re.I)
+    s = re.sub(r"\b(CP)\s+([1-6])\s+(?=[+-]?\d{1,2}\b)", r"\1\2 ", s, flags=re.I)
     return s
 
 
@@ -2061,11 +2063,11 @@ def parse_indra_dtl(joined: str, pole: str, easting: str | None, northing: str |
     if m_f:
         func = m_f.group(1).upper()
         func_pos = search_start + m_f.end()
-    # Direk tipi: fonksiyondan sonraki direk tipi tokenı (PA1, PB1, 2FN1, 3PB1, CPFH vb.)
+    # Direk tipi: fonksiyondan sonraki direk tipi tokenı (PA1, PB1, CP1, CP3, 2FN1, 3PB1, CPFH vb.)
     ttype = ""
     if func and func_pos >= 0:
         m_t = re.search(
-            r"\b(C?P[A-F][0-9Iil\]\):H]*(?:\([A-Za-z0-9]+\))?|[1-4]P[A-F][0-9Iil\]\):]*|2F[SN][0-9Iil\]\):]*)",
+            r"\b(C?P[A-F][0-9Iil\]\):H]*(?:\([A-Za-z0-9]+\))?|CP[1-6Iil\]\):]+(?:\([A-Za-z0-9]+\))?|[1-4]P[A-F][0-9Iil\]\):]*|2F[SN][0-9Iil\]\):]*)",
             s[func_pos:],
         )
         if m_t:
@@ -2907,6 +2909,20 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
                         if fy0 not in filled_y and len(wr) >= 3:
                             indra_rows.append((fy0, wr))
                     # VLM ikinci geçiş: direk özellikleri eksik satırları tam genişlikte paralel okut
+                    _fill_fields = (
+                        "tower_type",
+                        "function",
+                        "station_text",
+                        "crossing",
+                        "remarks",
+                        "wind_span_m",
+                        "weight_span_m",
+                        "suspension_elev",
+                        "insulator_set",
+                        "insulator_count",
+                        "ice_zone",
+                    )
+
                     async def _fill_dtl_weak(gy0: int, gy1: int, gpole: str):
                         async with fill_sem:
                             try:
@@ -2915,27 +2931,33 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
                                 line = await glm_read([encode_b64(fullb, max_w=2200, fmt=".png")], BAND_TEXT_PROMPT, 160)
                                 gdtl = parse_dtl_line(line or "")
                                 if not gdtl:
+                                    pole_hint = gpole.split(":", 1)[1] if ":" in gpole else gpole
+                                    gdtl = parse_indra_dtl(line or "", pole_hint, None, None)
+                                if not gdtl:
                                     return
                                 if ":" in gpole and gpole.split(":", 1)[0].isdigit():
                                     d_idx = int(gpole.split(":", 1)[0])
                                     if 0 <= d_idx < len(indra_dtl):
                                         d = indra_dtl[d_idx]
-                                        for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
+                                        for k in _fill_fields:
                                             if not d.get(k) and gdtl.get(k):
                                                 d[k] = gdtl[k]
                                     return
                                 key = re.sub(r"\(.*\)", "", gpole).strip()
                                 for d in indra_dtl:
                                     if re.sub(r"\(.*\)", "", str(d.get("pole") or "")).strip() == key:
-                                        for k in ("tower_type", "function", "station_text", "crossing", "remarks"):
+                                        for k in _fill_fields:
                                             if not d.get(k) and gdtl.get(k):
                                                 d[k] = gdtl[k]
                                         break
                             except Exception:
                                 return
 
-                    if indra_dtl_weak[:12]:
-                        await asyncio.gather(*[_fill_dtl_weak(gy0, gy1, gpole) for gy0, gy1, gpole in indra_dtl_weak[:12]])
+                    max_dtl_fill = 25 if LLM_PROVIDER == "evren" else 12
+                    if indra_dtl_weak[:max_dtl_fill]:
+                        await asyncio.gather(
+                            *[_fill_dtl_weak(gy0, gy1, gpole) for gy0, gy1, gpole in indra_dtl_weak[:max_dtl_fill]]
+                        )
                     indra_rows.sort(key=lambda t: t[0])
                     page_dtl_rows = finalize_dtl_rows(indra_dtl)
                     rows = _finalize_rows([cells for _, cells in indra_rows], page_dtl_rows)

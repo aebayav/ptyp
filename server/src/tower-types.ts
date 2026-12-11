@@ -5,7 +5,7 @@
 // belirsizse OLDUĞU GİBİ bırakır (sessizce uydurma yapılmaz — kullanıcı görür).
 
 const PREFIXES = ['PA', 'PB', 'PC', 'PD', 'PE', 'PF'];
-const HEAVY_PREFIXES = ['CPA', 'CPB', 'CPC', 'CPD', 'CPE', 'CPF', '3PA', '3PB', '3PC', '3PD', '3PE', '3PF'];
+const HEAVY_PREFIXES = ['CP', 'CPA', 'CPB', 'CPC', 'CPD', 'CPE', 'CPF', '3PA', '3PB', '3PC', '3PD', '3PE', '3PF'];
 const DOUBLE = ['2FS', '2FN'];
 
 function buildVocabulary(): string[] {
