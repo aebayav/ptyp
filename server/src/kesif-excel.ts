@@ -90,13 +90,13 @@ export async function buildKesifWorkbookBuffer(input: KesifExcelInput): Promise<
   });
 
   ws.columns = [
-    { key: 'seq', width: 7 },
+    { key: 'seq', width: 18 },
     { key: 'name', width: 46 },
     { key: 'unit', width: 10 },
     { key: 'qty', width: 15 },
-    { key: 'price', width: 18 },
+    { key: 'price', width: 20 },
     { key: 'amount', width: 20 },
-    { key: 'notes', width: 44 },
+    { key: 'notes', width: 46 },
   ];
 
   // Satır 1: Ana başlık banner
@@ -289,7 +289,7 @@ export async function buildKesifWorkbookBuffer(input: KesifExcelInput): Promise<
   });
 
   dtlWs.columns = [
-    { key: 'seq', width: 6 },
+    { key: 'seq', width: 9 },
     { key: 'pole', width: 10 },
     { key: 'type', width: 12 },
     { key: 'raw', width: 13 },
