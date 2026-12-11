@@ -51,6 +51,7 @@ services:
       EVREN_BASE_URL: ${EVREN_BASE_URL:-https://evren-llmapi.ssyz.org.tr/v1}
       EVREN_API_KEY: ${EVREN_API_KEY:-}
       EVREN_ASSISTANT_MODEL: ${EVREN_ASSISTANT_MODEL:-gemma-4-31b}
+      EVREN_PLANNING_MODEL: ${EVREN_PLANNING_MODEL:-deepseek-v4.1-flash}
       EVREN_THINKING: ${EVREN_THINKING:-false}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL-ptyp-ai}

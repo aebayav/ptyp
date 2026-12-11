@@ -80,6 +80,7 @@ export const config = {
   evrenBaseUrl: (process.env.EVREN_BASE_URL || 'https://evren-llmapi.ssyz.org.tr/v1').replace(/\/$/, ''),
   evrenApiKey: (process.env.EVREN_API_KEY || '').trim(),
   evrenAssistantModel: (process.env.EVREN_ASSISTANT_MODEL || 'gemma-4-31b').trim(),
+  evrenPlanningModel: (process.env.EVREN_PLANNING_MODEL || 'deepseek-v4.1-flash').trim(),
   evrenThinking: process.env.EVREN_THINKING === 'true' || process.env.EVREN_THINKING === '1',
   // Yerel yapay zekâ asistanı (Ollama). ASSISTANT_MODEL boş = soru-cevap kapalı (özetler yine çalışır)
   ollamaUrl: (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, ''),

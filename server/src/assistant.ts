@@ -451,7 +451,7 @@ function extractEvrenHeaders(headers: http.IncomingHttpHeaders) {
 /** EVREN LLM API (OpenAI uyumlu /v1/chat/completions) çağrısı. */
 export async function chatEvren(
   messages: { role: string; content: string }[],
-  opts: { numPredict?: number; model?: string } = {}
+  opts: { numPredict?: number; model?: string; responseFormat?: 'json_object'; temperature?: number } = {}
 ): Promise<ChatLLMResult> {
   if (!config.evrenApiKey) {
     throw new AssistantError('EVREN API anahtarı tanımlı değil (EVREN_API_KEY).', 503);
@@ -469,10 +469,13 @@ export async function chatEvren(
     model,
     messages,
     stream: false,
-    temperature: 0.1,
+    temperature: opts.temperature ?? 0.1,
     max_tokens: maxTokens,
     thinking: config.evrenThinking,
   };
+  if (opts.responseFormat === 'json_object') {
+    payload.response_format = { type: 'json_object' };
+  }
   const body = Buffer.from(JSON.stringify(payload));
   const url = new URL(`${config.evrenBaseUrl}/chat/completions`);
   const lib = url.protocol === 'https:' ? https : http;
@@ -591,7 +594,7 @@ export async function chatEvren(
 /** Yapılandırılmış sağlayıcıya (EVREN veya Ollama) sohbet çağrısı yapar. */
 export async function chatLLM(
   messages: { role: string; content: string }[],
-  opts: { numPredict?: number } = {}
+  opts: { numPredict?: number; model?: string; responseFormat?: 'json_object'; temperature?: number } = {}
 ): Promise<ChatLLMResult> {
   if (config.llmProvider === 'evren') {
     return chatEvren(messages, opts);

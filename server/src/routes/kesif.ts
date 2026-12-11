@@ -6,6 +6,8 @@ import { pool } from '../db';
 import { requireAuth, requireRole } from '../auth';
 import { DtlHeader, DtlRow } from '../dtl-parser';
 import { normalizeTowerType } from '../tower-types';
+import { AssistantError } from '../assistant';
+import { generateAiKesifPreview } from '../ai-generators';
 
 const router = Router();
 
@@ -264,6 +266,24 @@ router.post('/:id/regenerate', async (req: Request, res: Response) => {
   const header: DtlHeader = dtl.rows[0].header || {};
   const items = await saveItems(projectId, generateKesifItems(header, rows));
   res.json({ items, summary: buildSummary(rows), row_count: rows.length });
+});
+
+// AI ile keşif (BOQ) önizlemesi üret (veritabanına yazmaz — kullanıcı onaylayınca PUT /:id/items ile kaydeder)
+router.post('/:id/ai-preview', async (req: Request, res: Response) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
+  }
+  try {
+    const preview = await generateAiKesifPreview(projectId, {
+      instructions: String(req.body?.instructions || ''),
+    });
+    res.json(preview);
+  } catch (e: any) {
+    if (e instanceof AssistantError) return res.status(e.status).json({ error: e.message });
+    console.error('[PTYP kesif-ai]', e?.message);
+    res.status(500).json({ error: 'AI keşif önizlemesi oluşturulamadı.' });
+  }
 });
 
 // Kalem listesini kaydet (düzenlenmiş haliyle değiştir)

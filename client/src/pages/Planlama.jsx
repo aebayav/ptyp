@@ -13,6 +13,12 @@ export default function Planlama() {
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState('');
+  const [aiStart, setAiStart] = useState('');
+  const [aiEnd, setAiEnd] = useState('');
+  const [aiPreview, setAiPreview] = useState(null);
 
   function loadPlanning(pid = projectId) {
     if (pid == null) return Promise.resolve();
@@ -26,9 +32,62 @@ export default function Planlama() {
 
   useEffect(() => {
     if (projectId == null) return;
+    setAiPreview(null);
     loadPlanning(projectId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  async function handleAiPreview() {
+    if (projectId == null) return;
+    setAiBusy(true);
+    setMsg(null);
+    try {
+      const res = await api.post('/api/workgroups/ai-preview', {
+        project_id: projectId,
+        instructions: aiNote,
+        start_date: aiStart || null,
+        end_date: aiEnd || null,
+      });
+      setAiPreview(res);
+    } catch (e) {
+      setMsg({ type: 'err', text: e.message });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleAiApply() {
+    if (projectId == null || !aiPreview) return;
+    if (
+      data?.groups?.length > 0 &&
+      !window.confirm('Mevcut iş grupları ve görevler AI planıyla değiştirilecek. Onaylıyor musunuz?')
+    ) {
+      return;
+    }
+    setAiBusy(true);
+    setMsg(null);
+    try {
+      const res = await api.post('/api/workgroups/ai-apply', {
+        project_id: projectId,
+        replace_existing: true,
+        summary: aiPreview.summary,
+        resolved_dates: aiPreview.resolved_dates,
+        groups: aiPreview.groups,
+        tasks: aiPreview.tasks,
+      });
+      setAiPreview(null);
+      setAiOpen(false);
+      await loadPlanning(projectId);
+      setMsg({
+        type: 'ok',
+        text: `AI iş planı uygulandı (${res.created_groups} iş grubu, ${res.created_tasks} görev) ve S-eğrisi güncellendi.`,
+      });
+    } catch (e) {
+      setMsg({ type: 'err', text: e.message });
+    } finally {
+      setAiBusy(false);
+    }
+  }
 
   async function handleQuickGenerate() {
     if (projectId == null) return;
@@ -132,7 +191,14 @@ export default function Planlama() {
           <p className="sub">Ağırlıklı ilerlemeden otomatik S-eğrisi ve gecikme uyarısı</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn" onClick={handleSyncSaha} disabled={busy}>
+          <button
+            className="btn btn-primary"
+            onClick={() => setAiOpen((v) => !v)}
+            disabled={busy || aiBusy}
+          >
+            {aiOpen ? 'AI panelini kapat' : 'AI ile planla'}
+          </button>
+          <button className="btn" onClick={handleSyncSaha} disabled={busy || aiBusy}>
             Sahadan güncelle
           </button>
           <Link to="/is-takibi" className="btn">
@@ -149,13 +215,151 @@ export default function Planlama() {
         </div>
       )}
 
+      {aiOpen && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div>
+              <h3 style={{ margin: 0 }}>AI İş Planlama</h3>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                Proje DTL, direk, kamulaştırma ve kısıtlarınıza göre faz ve görev taslağı üretir. Onaylamadan veritabanına yazmaz.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+              <span className="muted">Başlangıç (isteğe bağlı)</span>
+              <input type="date" value={aiStart} onChange={(e) => setAiStart(e.target.value)} disabled={aiBusy} />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+              <span className="muted">Bitiş (isteğe bağlı)</span>
+              <input type="date" value={aiEnd} onChange={(e) => setAiEnd(e.target.value)} disabled={aiBusy} />
+            </label>
+          </div>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, marginBottom: 10 }}>
+            <span className="muted">Özel Notlar / Kısıtlar (isteğe bağlı)</span>
+            <textarea
+              rows={2}
+              value={aiNote}
+              onChange={(e) => setAiNote(e.target.value)}
+              disabled={aiBusy}
+              placeholder="Örn: 2 montaj ekibiyle çalışacağız, Ocak-Şubat kış şartları nedeniyle kazı yavaş, 12-18 arası karayolu geçiş izni geç çıkacak..."
+            />
+          </label>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={handleAiPreview} disabled={aiBusy}>
+              {aiBusy ? 'AI plan hazırlıyor…' : aiPreview ? 'Yeniden önizle' : 'AI önizleme oluştur'}
+            </button>
+            {aiPreview && (
+              <button className="btn btn-accent" onClick={handleAiApply} disabled={aiBusy}>
+                Onayla ve planı kaydet
+              </button>
+            )}
+            <button className="btn" onClick={() => { setAiPreview(null); setAiOpen(false); }} disabled={aiBusy}>
+              Vazgeç
+            </button>
+          </div>
+
+          {aiPreview && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--row-border)' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+                <span className="badge badge-blue">{aiPreview.model}</span>
+                <span className="badge badge-gray">
+                  {aiPreview.groups.length} faz · {aiPreview.tasks.length} görev
+                </span>
+                <span className="badge badge-gray">
+                  {fmtDate(aiPreview.resolved_dates.start_date)} → {fmtDate(aiPreview.resolved_dates.end_date)}
+                </span>
+                {aiPreview.usage?.credits?.charged && (
+                  <span className="badge badge-gray">Maliyet: {aiPreview.usage.credits.charged} CR</span>
+                )}
+              </div>
+              {aiPreview.summary && (
+                <div className="muted" style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.55 }}>
+                  {aiPreview.summary}
+                </div>
+              )}
+              <div className="table-wrap" style={{ maxHeight: 280 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Kod</th>
+                      <th>İş Grubu (Faz)</th>
+                      <th className="num">Ağırlık</th>
+                      <th>Takvim</th>
+                      <th className="num">Görev</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {aiPreview.groups.map((g) => {
+                      const gTasks = aiPreview.tasks.filter((t) => t.group_code === g.code);
+                      return (
+                        <tr key={g.code}>
+                          <td><code>{g.code}</code></td>
+                          <td>
+                            <div style={{ fontWeight: 500 }}>{g.name}</div>
+                            {g.notes && <div className="muted" style={{ fontSize: 12 }}>{g.notes}</div>}
+                          </td>
+                          <td className="num">%{g.weight}</td>
+                          <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>
+                            {fmtDate(g.planned_start)} – {fmtDate(g.planned_end)}
+                          </td>
+                          <td className="num">{gTasks.length}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {aiPreview.tasks.length > 0 && (
+                <details style={{ marginTop: 10 }}>
+                  <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 500 }}>
+                    Önerilen görevleri incele ({aiPreview.tasks.length} görev)
+                  </summary>
+                  <div className="table-wrap" style={{ marginTop: 8, maxHeight: 260 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Faz</th>
+                          <th>Görev</th>
+                          <th>Termin</th>
+                          <th>Öncelik</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {aiPreview.tasks.map((t, idx) => (
+                          <tr key={idx}>
+                            <td><code>{t.group_code}</code></td>
+                            <td>
+                              <div>{t.title}</div>
+                              {t.description && <div className="muted" style={{ fontSize: 12 }}>{t.description}</div>}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{fmtDate(t.due_date)}</td>
+                            <td>{t.priority === 'high' ? 'Yüksek' : t.priority === 'low' ? 'Düşük' : 'Normal'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {data.groups.length === 0 ? (
         <div className="card">
           <div className="empty">
             <div>Bu projede henüz ağırlıklı iş grubu veya takvim tanımlanmamış</div>
             <div style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" onClick={handleQuickGenerate} disabled={busy}>
-                {busy ? 'Oluşturuluyor…' : 'Otomatik iş planı oluştur'}
+              <button className="btn btn-primary" onClick={() => setAiOpen(true)} disabled={busy || aiBusy}>
+                AI ile planla
+              </button>
+              <button className="btn" onClick={handleQuickGenerate} disabled={busy || aiBusy}>
+                {busy ? 'Oluşturuluyor…' : 'Hızlı şablon plan oluştur'}
               </button>
               <Link to="/is-takibi" className="btn">
                 İş takibi sayfasına git

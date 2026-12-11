@@ -5,6 +5,8 @@ import { poleNumberFromName, poleStageProgress, SAHA_STAGES } from '../pole-stat
 import { toDateOrNull } from '../dates';
 import { LATE_TASK_SQL } from '../late-filter';
 import { buildAutoPlanPreview, syncWorkGroupsFromSaha, AutoPlanOptions } from '../work-plan-generator';
+import { AssistantError } from '../assistant';
+import { generateAiWorkPlanPreview, normalizeAiPlan } from '../ai-generators';
 
 const router = Router();
 
@@ -193,6 +195,127 @@ router.post('/sync-saha', async (req: Request, res: Response) => {
   }
   const result = await syncWorkGroupsFromSaha(projectId, true);
   res.json(result);
+});
+
+// AI ile iş planı önizlemesi üret (veritabanına yazmaz)
+router.post('/ai-preview', async (req: Request, res: Response) => {
+  const projectId = Number(req.body?.project_id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
+  }
+  try {
+    const start_date = req.body?.start_date ? toDateOrNull(req.body.start_date, 'başlangıç tarihi') : null;
+    const end_date = req.body?.end_date ? toDateOrNull(req.body.end_date, 'bitiş tarihi') : null;
+    const preview = await generateAiWorkPlanPreview(projectId, {
+      instructions: String(req.body?.instructions || ''),
+      start_date,
+      end_date,
+    });
+    res.json(preview);
+  } catch (e: any) {
+    if (e instanceof AssistantError) return res.status(e.status).json({ error: e.message });
+    console.error('[PTYP planlama-ai]', e?.message);
+    res.status(500).json({ error: 'AI iş planı önizlemesi oluşturulamadı.' });
+  }
+});
+
+// Onaylanan AI iş planını veritabanına uygula
+router.post('/ai-apply', async (req: Request, res: Response) => {
+  const projectId = Number(req.body?.project_id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return res.status(400).json({ error: 'Geçerli bir proje seçin.' });
+  }
+  const replaceExisting = req.body?.replace_existing !== false;
+  const fallbackStart = new Date().toISOString().slice(0, 10);
+  const fallbackEnd = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+
+  let plan: ReturnType<typeof normalizeAiPlan>;
+  try {
+    plan = normalizeAiPlan(
+      {
+        summary: req.body?.summary || '',
+        resolved_dates: req.body?.resolved_dates || {},
+        groups: req.body?.groups || [],
+        tasks: req.body?.tasks || [],
+      },
+      fallbackStart,
+      fallbackEnd,
+      null,
+      null
+    );
+  } catch (e: any) {
+    if (e instanceof AssistantError) return res.status(e.status).json({ error: e.message });
+    return res.status(400).json({ error: 'Geçersiz plan verisi.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    await client.query(
+      `UPDATE projects
+       SET start_date = COALESCE($1, start_date),
+           end_date = COALESCE($2, end_date)
+       WHERE id = $3`,
+      [plan.resolved_dates.start_date, plan.resolved_dates.end_date, projectId]
+    );
+
+    if (replaceExisting) {
+      await client.query('DELETE FROM work_groups WHERE project_id = $1', [projectId]);
+    }
+
+    const groupIdByCode = new Map<string, number>();
+    let createdGroups = 0;
+
+    for (const g of plan.groups) {
+      const ins = await client.query(
+        `INSERT INTO work_groups
+           (code, name, weight, progress, planned_start, planned_end, status, notes, segment_from, segment_to, saha_stage, project_id)
+         VALUES ($1,$2,$3,0,$4,$5,'pending',$6,$7,$8,$9,$10)
+         RETURNING id`,
+        [
+          g.code,
+          g.name,
+          g.weight,
+          g.planned_start,
+          g.planned_end,
+          g.notes,
+          g.segment_from,
+          g.segment_to,
+          g.saha_stage || '',
+          projectId,
+        ]
+      );
+      groupIdByCode.set(g.code, ins.rows[0].id);
+      createdGroups++;
+    }
+
+    let createdTasks = 0;
+    for (const t of plan.tasks) {
+      const wgId = groupIdByCode.get(t.group_code);
+      if (!wgId) continue;
+      await client.query(
+        `INSERT INTO tasks (work_group_id, title, description, due_date, status, priority)
+         VALUES ($1, $2, $3, $4, 'todo', $5)`,
+        [wgId, t.title, t.description, t.due_date, t.priority]
+      );
+      createdTasks++;
+    }
+
+    const syncRes = await syncWorkGroupsFromSaha(projectId, true, client);
+    await client.query('COMMIT');
+
+    res.status(201).json({
+      created_groups: createdGroups,
+      created_tasks: createdTasks,
+      synced_groups: syncRes.updated,
+    });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 });
 
 async function nextCode(projectId: number): Promise<string> {
