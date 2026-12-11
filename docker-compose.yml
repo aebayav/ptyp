@@ -47,6 +47,11 @@ services:
       OCR_URL: ${OCR_URL:-}
       OCR_API_TOKEN: ${OCR_API_TOKEN:-}
       POLE_PLATE_CHECK: ${POLE_PLATE_CHECK:-1}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      EVREN_BASE_URL: ${EVREN_BASE_URL:-https://evren-llmapi.ssyz.org.tr/v1}
+      EVREN_API_KEY: ${EVREN_API_KEY:-}
+      EVREN_ASSISTANT_MODEL: ${EVREN_ASSISTANT_MODEL:-gemma-4-31b}
+      EVREN_THINKING: ${EVREN_THINKING:-false}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL-ptyp-ai}
       ASSISTANT_TIMEOUT_SEC: ${ASSISTANT_TIMEOUT_SEC:-120}
