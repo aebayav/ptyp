@@ -718,7 +718,12 @@ def _clean_vlm_text(resp: str) -> str:
             for ln in resp.splitlines()
             if ln.strip()
         )
-    return resp
+    # Markdown tablo ayırıcı satırlarını (| --- | --- |) temizle
+    cleaned_lines = [
+        ln for ln in resp.splitlines()
+        if not re.match(r"^\s*\|?\s*[:\-]{2,}(?:\s*\|\s*[:\-]{2,})+\s*\|?\s*$", ln)
+    ]
+    return "\n".join(cleaned_lines).strip()
 
 
 async def _evren_vision_chat(
@@ -2923,16 +2928,54 @@ async def ocr_document(request: Request, file: UploadFile, rotate: str = "auto")
                         "ice_zone",
                     )
 
+                    EVREN_DTL_ROW_PROMPT = (
+                        "Bu görüntü bir TEİAŞ ENH Direk Tevzi Listesi (DTL) tablosundan tek bir satırdır.\n"
+                        "Satırdaki direk bilgilerini oku ve YALNIZCA tek satır geçerli JSON döndür (markdown, tablo veya açıklama yazma):\n"
+                        '{"tower_type":"PA1","function":"T","station_text":"1+785.00","wind_span_m":340,"weight_span_m":391,'
+                        '"suspension_elev":1056.51,"insulator_set":"A","insulator_count":"13","ice_zone":3,"crossing":"","remarks":""}\n'
+                        "Kurallar:\n"
+                        "- tower_type: direk tipi sütunundaki kod (örn. PA1, PB1, PD1, PE1, PF1, CP1, CP3, CPFH, 2FN1). Emin değilsen boş string.\n"
+                        "- function: T, D, KD, KT, BD veya N.\n"
+                        "- Okunamayan/boş alanlar için null veya boş string bırak; tahmin etme."
+                    )
+
                     async def _fill_dtl_weak(gy0: int, gy1: int, gpole: str):
                         async with fill_sem:
                             try:
                                 band_img = cv2.cvtColor(original[gy0:gy1], cv2.COLOR_RGB2GRAY)
                                 fullb = await asyncio.to_thread(compose_full_band, band_img)
-                                line = await glm_read([encode_b64(fullb, max_w=2200, fmt=".png")], BAND_TEXT_PROMPT, 160)
-                                gdtl = parse_dtl_line(line or "")
-                                if not gdtl:
-                                    pole_hint = gpole.split(":", 1)[1] if ":" in gpole else gpole
-                                    gdtl = parse_indra_dtl(line or "", pole_hint, None, None)
+                                b64_band = encode_b64(fullb, max_w=2200, fmt=".png")
+                                gdtl: dict | None = None
+                                if LLM_PROVIDER == "evren":
+                                    raw_json, _meta = await _evren_vision_chat(
+                                        [b64_band], EVREN_DTL_ROW_PROMPT, 260, model=EVREN_VISION_MODEL
+                                    )
+                                    parsed_j = _extract_json_obj(raw_json or "")
+                                    if parsed_j:
+                                        tt_raw = _normalize_ttype_tokens(str(parsed_j.get("tower_type") or "").strip()).upper()
+                                        tt_clean = re.sub(r"\([A-Z0-9]+\)$", "", tt_raw).strip()
+                                        fn_clean = str(parsed_j.get("function") or "").strip().upper()
+                                        if fn_clean not in ("T", "D", "KD", "KT", "BD", "N"):
+                                            fn_clean = ""
+                                        gdtl = {
+                                            "tower_type": tt_clean,
+                                            "function": fn_clean,
+                                            "station_text": str(parsed_j.get("station_text") or "").strip(),
+                                            "crossing": normalize_crossing(str(parsed_j.get("crossing") or "")),
+                                            "remarks": str(parsed_j.get("remarks") or "").strip()[:160],
+                                            "wind_span_m": parsed_j.get("wind_span_m") if isinstance(parsed_j.get("wind_span_m"), (int, float)) else None,
+                                            "weight_span_m": parsed_j.get("weight_span_m") if isinstance(parsed_j.get("weight_span_m"), (int, float)) else None,
+                                            "suspension_elev": parsed_j.get("suspension_elev") if isinstance(parsed_j.get("suspension_elev"), (int, float)) else None,
+                                            "insulator_set": str(parsed_j.get("insulator_set") or "").strip().upper(),
+                                            "insulator_count": str(parsed_j.get("insulator_count") or "").strip(),
+                                            "ice_zone": parsed_j.get("ice_zone") if isinstance(parsed_j.get("ice_zone"), int) else None,
+                                        }
+                                else:
+                                    line = await glm_read([b64_band], BAND_TEXT_PROMPT, 160)
+                                    gdtl = parse_dtl_line(line or "")
+                                    if not gdtl:
+                                        pole_hint = gpole.split(":", 1)[1] if ":" in gpole else gpole
+                                        gdtl = parse_indra_dtl(line or "", pole_hint, None, None)
                                 if not gdtl:
                                     return
                                 if ":" in gpole and gpole.split(":", 1)[0].isdigit():
